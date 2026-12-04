@@ -307,9 +307,9 @@
     <string name="at_chemical">Chemical threat</string>
     <string name="at_nuclear">Radiation threat</string>
     <string name="u_token">alerts.in.ua token</string>
-    <string name="u_token_sub">Optional: adds the threat type and districts</string>
+    <string name="u_token_sub">Optional: alerts from alerts.in.ua instead of the open data</string>
     <string name="u_token_set">Set, details are on</string>
-    <string name="u_token_help">The free token is issued by alerts.in.ua on request. Without it Klokko shows only whether there is an alert.</string>
+    <string name="u_token_help">Optional. The free token is issued by alerts.in.ua on request. Without it Klokko uses the open data of siren.pp.ua.</string>
     <string name="u_token_get">Get token</string>
     <string name="d_hidden">notification hidden</string>
     <string name="d_done">delivered</string>
@@ -346,12 +346,12 @@
     <string name="u_alerts_on">Air raid alerts</string>
     <string name="u_alerts_sub">Red screen and vibration when an alert starts</string>
     <string name="u_region">Region</string>
-    <string name="u_auto_alert">Open on alert</string>
-    <string name="u_auto_alert_sub">Switches to the alert page by itself</string>
+    <string name="u_district">District</string>
+    <string name="u_district_any">Any district (the whole region)</string>
     <string name="u_outages_on">Outage schedule</string>
     <string name="u_outages_sub">From the open data of Koly Ye</string>
     <string name="u_outage_region">Schedule region</string>
-    <string name="u_credit">Alerts: ubilling.net.ua. Schedules: Koly Ye, may differ from the official ones by up to half an hour.</string>
+    <string name="u_credit">Alerts: siren.pp.ua, ubilling.net.ua as a backup. Schedules: Koly Ye, may differ from the official ones by up to half an hour.</string>
     <string name="sec_morning">Morning</string>
     <string name="sunrise_on">Sunrise before the alarm</string>
     <string name="sunrise_sub">The screen slowly warms up and gets brighter before your next alarm</string>

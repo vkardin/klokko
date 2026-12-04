@@ -301,7 +301,9 @@ public class SettingsActivity extends Activity {
         String reg = Prefs.str(this, Prefs.ALERT_REGION, "Дніпропетровська область");
         card.addView(ui.item(getString(R.string.u_region), reg, ui.smallButton(getString(R.string.change), v -> pickOblast()), v -> pickOblast()));
         card.addView(ui.divider());
-        card.addView(switchRow(getString(R.string.u_auto_alert), getString(R.string.u_auto_alert_sub), Prefs.AUTO_ALERT, true));
+        String dn = Prefs.str(this, Prefs.ALERT_DISTRICT_NAME, "");
+        card.addView(ui.item(getString(R.string.u_district), dn.isEmpty() ? getString(R.string.u_district_any) : dn,
+                ui.smallButton(getString(R.string.change), v -> pickDistrict()), v -> pickDistrict()));
         card.addView(ui.divider());
         TextView as = ui.text(getString(R.string.alert_style), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
         as.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
@@ -367,9 +369,45 @@ public class SettingsActivity extends Activity {
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(R.string.u_region)
                 .setItems(items, (d, w) -> {
-                    Prefs.get(this).edit().putString(Prefs.ALERT_REGION, items[w]).apply();
+                    if (!items[w].equals(Prefs.str(this, Prefs.ALERT_REGION, ""))) {
+                        Prefs.get(this).edit().putString(Prefs.ALERT_REGION, items[w])
+                                .remove(Prefs.ALERT_DISTRICT).remove(Prefs.ALERT_DISTRICT_NAME).apply();
+                    }
+                    Hub.get(this).ua.refreshAlertsSoon();
                     build();
                 }).show();
+    }
+
+    /** Districts of the chosen region from siren.pp.ua; "any district" keeps the whole region. */
+    private void pickDistrict() {
+        final String region = Prefs.str(this, Prefs.ALERT_REGION, "Дніпропетровська область");
+        Toast.makeText(this, R.string.loading, Toast.LENGTH_SHORT).show();
+        final Hub hub = Hub.get(this);
+        hub.io.execute(() -> {
+            List<String[]> list;
+            try { list = hub.ua.districts(region); } catch (Exception e) { list = null; }
+            final List<String[]> got = list;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (got == null || got.isEmpty()) {
+                    Toast.makeText(SettingsActivity.this, R.string.network_error, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                final String[] names = new String[got.size() + 1];
+                names[0] = getString(R.string.u_district_any);
+                for (int i = 0; i < got.size(); i++) names[i + 1] = got.get(i)[1];
+                new AlertDialog.Builder(SettingsActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle(R.string.u_district)
+                        .setItems(names, (d, w) -> {
+                            android.content.SharedPreferences.Editor ed = Prefs.get(SettingsActivity.this).edit();
+                            if (w == 0) ed.remove(Prefs.ALERT_DISTRICT).remove(Prefs.ALERT_DISTRICT_NAME);
+                            else ed.putString(Prefs.ALERT_DISTRICT, got.get(w - 1)[0]).putString(Prefs.ALERT_DISTRICT_NAME, got.get(w - 1)[1]);
+                            ed.apply();
+                            hub.ua.refreshAlertsSoon();
+                            build();
+                        }).show();
+            });
+        });
     }
 
     private void pickOutageRegion() {

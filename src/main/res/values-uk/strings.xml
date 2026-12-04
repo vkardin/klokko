@@ -306,9 +306,9 @@
     <string name="at_chemical">Хімічна загроза</string>
     <string name="at_nuclear">Радіаційна загроза</string>
     <string name="u_token">Токен alerts.in.ua</string>
-    <string name="u_token_sub">Необов\'язково: додасть тип загрози та райони</string>
+    <string name="u_token_sub">Необов’язково: тривоги з alerts.in.ua замість відкритих даних</string>
     <string name="u_token_set">Вказано, подробиці увімкнено</string>
-    <string name="u_token_help">Безкоштовний токен видає alerts.in.ua за заявкою. Без нього Klokko показує лише, чи є тривога.</string>
+    <string name="u_token_help">Необов’язково. Безкоштовний токен видає alerts.in.ua за заявкою. Без нього Klokko бере відкриті дані siren.pp.ua.</string>
     <string name="u_token_get">Отримати</string>
     <string name="d_hidden">сповіщення приховано</string>
     <string name="d_done">доставлено</string>
@@ -345,12 +345,12 @@
     <string name="u_alerts_on">Повітряні тривоги</string>
     <string name="u_alerts_sub">Червоний екран і вібрація на початку тривоги</string>
     <string name="u_region">Область</string>
-    <string name="u_auto_alert">Відкривати при тривозі</string>
-    <string name="u_auto_alert_sub">Сама перемикається на сторінку тривоги</string>
+    <string name="u_district">Район</string>
+    <string name="u_district_any">Будь-який район (уся область)</string>
     <string name="u_outages_on">Графік відключень</string>
     <string name="u_outages_sub">З відкритих даних «Коли Є»</string>
     <string name="u_outage_region">Регіон графіка</string>
-    <string name="u_credit">Тривоги: ubilling.net.ua. Графіки: «Коли Є», можуть відрізнятися від офіційних до пів години.</string>
+    <string name="u_credit">Тривоги: siren.pp.ua, запасне джерело ubilling.net.ua. Графіки: «Коли Є», можуть відрізнятися від офіційних до пів години.</string>
     <string name="sec_morning">Ранок</string>
     <string name="sunrise_on">Світанок перед будильником</string>
     <string name="sunrise_sub">Екран плавно теплішає й світлішає перед найближчим будильником</string>

@@ -17,7 +17,7 @@ import java.util.Locale;
 
 /** Weather from Open-Meteo (no account or key needed), refreshed at most every 30 minutes. */
 final class WeatherRepo {
-    static final String UA = "Klokko/2.1 (+https://github.com/vkardin)";
+    static final String UA = "Klokko/2.2 (+https://github.com/vkardin)";
 
     private final Hub hub;
     private long fetchedAt;

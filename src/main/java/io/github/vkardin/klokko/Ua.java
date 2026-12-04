@@ -54,6 +54,13 @@ final class Ua {
         }
         List<String> regs = ua.alertRegions();
         if (!ua.alertReady) return e.str(R.string.loading);
+        if (!ua.alert && !ua.places.isEmpty()) {
+            // only parts of my region: name them, the region itself stays calm
+            StringBuilder sb = new StringBuilder(e.str(R.string.alert_in)).append(' ');
+            for (int i = 0; i < Math.min(3, ua.places.size()); i++) { if (i > 0) sb.append(", "); sb.append(ua.places.get(i)); }
+            if (ua.places.size() > 3) sb.append(" +").append(ua.places.size() - 3);
+            return sb.toString();
+        }
         if (regs.isEmpty()) return e.str(R.string.all_calm);
         StringBuilder sb = new StringBuilder(e.str(R.string.alert_in) + " " + regs.size() + " " + e.str(R.string.regions_word) + ": ");
         for (int i = 0; i < Math.min(5, regs.size()); i++) { if (i > 0) sb.append(", "); sb.append(regs.get(i)); }

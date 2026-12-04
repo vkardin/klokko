@@ -306,9 +306,9 @@
     <string name="at_chemical">Химическая угроза</string>
     <string name="at_nuclear">Радиационная угроза</string>
     <string name="u_token">Токен alerts.in.ua</string>
-    <string name="u_token_sub">Необязательно: добавит тип угрозы и районы</string>
+    <string name="u_token_sub">Необязательно: тревоги из alerts.in.ua вместо открытых данных</string>
     <string name="u_token_set">Указан, подробности включены</string>
-    <string name="u_token_help">Бесплатный токен выдаёт alerts.in.ua по заявке. Без него Klokko показывает только, есть ли тревога.</string>
+    <string name="u_token_help">Необязательно. Бесплатный токен выдаёт alerts.in.ua по заявке. Без него Klokko берёт открытые данные siren.pp.ua.</string>
     <string name="u_token_get">Получить</string>
     <string name="d_hidden">уведомление скрыто</string>
     <string name="d_done">доставлено</string>
@@ -345,12 +345,12 @@
     <string name="u_alerts_on">Воздушные тревоги</string>
     <string name="u_alerts_sub">Красный экран и вибрация при начале тревоги</string>
     <string name="u_region">Область</string>
-    <string name="u_auto_alert">Открывать при тревоге</string>
-    <string name="u_auto_alert_sub">Сама переключается на страницу тревоги</string>
+    <string name="u_district">Район</string>
+    <string name="u_district_any">Любой район (вся область)</string>
     <string name="u_outages_on">График отключений</string>
     <string name="u_outages_sub">Из открытых данных «Коли Є»</string>
     <string name="u_outage_region">Регион графика</string>
-    <string name="u_credit">Тревоги: ubilling.net.ua. Графики: «Коли Є», могут отличаться от официальных до получаса.</string>
+    <string name="u_credit">Тревоги: siren.pp.ua, запасной источник ubilling.net.ua. Графики: «Коли Є», могут отличаться от официальных до получаса.</string>
     <string name="sec_morning">Утро</string>
     <string name="sunrise_on">Рассвет перед будильником</string>
     <string name="sunrise_sub">Экран плавно теплеет и светлеет перед ближайшим будильником</string>

@@ -71,7 +71,8 @@ final class Prefs {
     static final String ALERTS = "alerts";
     static final String ALERT_REGION = "alert_region";
     static final String ALERTS_TOKEN = "alerts_token";
-    static final String AUTO_ALERT = "auto_alert";
+    static final String ALERT_DISTRICT = "alert_district";            // siren.pp.ua district id, "" = any district
+    static final String ALERT_DISTRICT_NAME = "alert_district_name";  // its name, matched against alerts.in.ua
     static final String OUTAGES = "outages";
     static final String OUTAGE_REGION = "outage_region";
     static final String OUTAGE_GROUP = "outage_group";

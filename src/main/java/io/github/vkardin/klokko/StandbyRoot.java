@@ -385,14 +385,8 @@ public class StandbyRoot extends View {
         UaRepo ua = StandbyRoot.this.hub.ua;
         if (ua.alertChangedAt != 0 && ua.alertChangedAt != seenAlert) {
             seenAlert = ua.alertChangedAt;
-            if (ua.alert && !StandbyRoot.this.preview) {
-                buzz(new long[]{0, 500, 250, 500, 250, 500});
-                int ui = pages.indexOf(PAGE_UA);
-                if (Prefs.bool(getContext(), Prefs.AUTO_ALERT, true) && ui >= 0 && axis == 0 && anim == null) {
-                    uaIdx = 0;
-                    if (ui != page) jumpTo(ui);
-                }
-            }
+            // the alert pill shows it on every page; the page itself is not switched any more
+            if (ua.alert && !StandbyRoot.this.preview) buzz(new long[]{0, 500, 250, 500, 250, 500});
         }
         long near = StandbyRoot.this.hub.deliveryNearAt;
         if (near != 0 && near != seenNear) {

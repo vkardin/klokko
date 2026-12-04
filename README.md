@@ -33,7 +33,7 @@ Swipe sideways to switch pages, up and down to change the style of the page.
 | Widgets | Two stacks out of 18 widgets: calendar, events, battery, weather, alarm, world clock, notifications, exchange rates, air quality, sun and moon |
 | Weather | Three views: everything, big, and sky |
 | Music | Lyrics, vinyl, spectrum or glow, with big buttons, like, shuffle, repeat, seeking and the queue |
-| Ukraine | Air raid alerts with a map of the regions, and the outage schedule for your group |
+| Ukraine | Air raid alerts for your region or district with a map, and the outage schedule for your group |
 | Photos | A photo frame with a clock, full screen, side by side or as instant film |
 | Timer | Timer and stopwatch |
 | Delivery | Order status and arrival time from Glovo, Bolt, Wolt, Uklon and others |
@@ -74,8 +74,9 @@ Nothing is collected or sent anywhere else. Settings stay on the phone.
 ## Data sources
 
 Weather, geocoding and air quality by [Open-Meteo](https://open-meteo.com), lyrics by [LRCLIB](https://lrclib.net),
-exchange rates by the National Bank of Ukraine, air raid alerts by [ubilling.net.ua](https://ubilling.net.ua)
-or [alerts.in.ua](https://alerts.in.ua) with your own token, outage schedules from the open data of
+exchange rates by the National Bank of Ukraine, air raid alerts by [siren.pp.ua](https://siren.pp.ua)
+(or [alerts.in.ua](https://alerts.in.ua) with your own token, and [ubilling.net.ua](https://ubilling.net.ua) as a backup),
+outage schedules from the open data of
 [Коли Є](https://vkardin.github.io/koly/). Sunrise, sunset and the moon phase are calculated on the phone.
 
 ## Building from source

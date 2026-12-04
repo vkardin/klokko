@@ -32,82 +32,334 @@ final class UaRepo {
 
     // ---------------------------------------------------------------- alerts
 
-    boolean alert;
-    final java.util.Map<String, Boolean> states = new java.util.HashMap<>();   // region name -> alert
-    final java.util.Set<String> types = new java.util.LinkedHashSet<>();         // alert types in my region (alerts.in.ua)
-    final java.util.List<String> places = new java.util.ArrayList<>();          // districts / towns under alert in my region
-    long alertSince;           // epoch ms
+    boolean alert;             // the whole region is under alert
+    final java.util.Map<String, Boolean> states = new java.util.HashMap<>();   // region name -> region-wide alert
+    final java.util.Set<String> types = new java.util.LinkedHashSet<>();         // alert types in my region
+    final java.util.List<String> places = new java.util.ArrayList<>();          // districts / communities under alert in my region
+    long alertSince;           // epoch ms, 0 when unknown
     boolean alertReady;
     long alertChangedAt;       // uptime when the state flipped
-    private long alertFetched;
+    private long alertFetched, alertOkAt;
     private boolean alertLoading;
+    /** siren.pp.ua region id -> region name, for districts and communities; loaded once. */
+    private volatile java.util.Map<String, String> sirenTree;
+
+    static final String SIREN = "https://siren.pp.ua/api/v3/";
+    /** A stale answer must not keep an old alert on screen. */
+    private static final long ALERT_STALE = 5 * 60_000L;
+
+    /** One answer from any source. */
+    private static final class AlertState {
+        final java.util.Map<String, Boolean> map = new java.util.HashMap<>();
+        final java.util.Set<String> types = new java.util.LinkedHashSet<>();
+        final java.util.List<String> places = new java.util.ArrayList<>();
+        boolean on;
+        long since;
+    }
 
     void refreshAlerts() {
         if (!Prefs.bool(hub.ctx, Prefs.ALERTS, true) || alertLoading) return;
         long t = SystemClock.elapsedRealtime();
+        if (alertReady && alertOkAt != 0 && t - alertOkAt > ALERT_STALE) {
+            // no fresh data for minutes: show "loading" instead of an alert that may be long over
+            alert = false;
+            alertReady = false;
+            states.clear();
+            types.clear();
+            places.clear();
+            hub.main.post(hub::changed);   // called while drawing: let the frame finish first
+        }
         if (alertFetched != 0 && t - alertFetched < 45_000) return;
         alertFetched = t;
         alertLoading = true;
         final String region = Prefs.str(hub.ctx, Prefs.ALERT_REGION, "Дніпропетровська область");
+        final String token = Prefs.str(hub.ctx, Prefs.ALERTS_TOKEN, "").trim();
+        final String district = Prefs.str(hub.ctx, Prefs.ALERT_DISTRICT, "");
+        final String districtName = Prefs.str(hub.ctx, Prefs.ALERT_DISTRICT_NAME, "");
         hub.io.execute(() -> {
-            try {
-                JSONObject o = new JSONObject(WeatherRepo.get("https://ubilling.net.ua/aerialalerts/"));
-                JSONObject all = o.getJSONObject("states");
-                final java.util.Map<String, Boolean> map = new java.util.HashMap<>();
-                java.util.Iterator<String> keys = all.keys();
-                while (keys.hasNext()) {
-                    String k = keys.next();
-                    JSONObject v = all.optJSONObject(k);
-                    if (v != null) map.put(k, v.optBoolean("alertnow", false));
-                }
-                // optional details: threat type and places, needs a free alerts.in.ua token
-                final java.util.Set<String> ty = new java.util.LinkedHashSet<>();
-                final java.util.List<String> pl = new java.util.ArrayList<>();
-                String token = Prefs.str(hub.ctx, Prefs.ALERTS_TOKEN, "").trim();
-                if (!token.isEmpty()) {
-                    try {
-                        JSONObject a = new JSONObject(WeatherRepo.get("https://api.alerts.in.ua/v1/alerts/active.json?token="
-                                + java.net.URLEncoder.encode(token, "UTF-8")));
-                        JSONArray arr = a.optJSONArray("alerts");
-                        if (arr != null) for (int i = 0; i < arr.length(); i++) {
-                            JSONObject x = arr.getJSONObject(i);
-                            if (!region.equals(x.optString("location_oblast"))) continue;
-                            ty.add(x.optString("alert_type"));
-                            if (!"oblast".equals(x.optString("location_type"))) pl.add(x.optString("location_title"));
-                        }
-                    } catch (Exception ignored) {}
-                }
-                JSONObject st = all.optJSONObject(region);
-                final boolean on = st != null && st.optBoolean("alertnow", false);
-                long since = 0;
-                if (st != null) {
-                    try {
-                        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
-                        f.setTimeZone(TimeZone.getTimeZone("Europe/Kyiv"));
-                        since = f.parse(st.optString("changed")).getTime();
-                    } catch (Exception ignored) {}
-                }
-                final long s = since;
-                hub.main.post(() -> {
-                    if (on != alert || !alertReady) {
-                        if (alertReady) alertChangedAt = SystemClock.uptimeMillis();
-                    }
-                    alert = on;
-                    alertSince = s;
-                    states.clear();
-                    states.putAll(map);
-                    types.clear();
-                    types.addAll(ty);
-                    places.clear();
-                    places.addAll(pl);
-                    alertReady = true;
-                    alertLoading = false;
-                    hub.changed();
-                });
-            } catch (Exception e) {
-                hub.main.post(() -> alertLoading = false);
+            AlertState st = null;
+            // An alert counts when it covers the whole region or a district (only my district, if one is
+            // chosen). Community-only alerts, like the shelling of Nikopol or Marhanets that goes on for
+            // days, are listed but do not turn the screen red, unless they are in my district.
+            if (!token.isEmpty()) {
+                try { st = fromAlertsInUa(region, districtName, token); } catch (Exception ignored) {}
             }
+            if (st == null) {
+                try { st = fromSiren(region, district); } catch (Exception ignored) {}
+            }
+            if (st == null) {
+                try { st = fromUbilling(region); } catch (Exception ignored) {}
+            }
+            final AlertState s = st;
+            hub.main.post(() -> {
+                alertLoading = false;
+                if (s == null) return;
+                if (alertReady && s.on != alert) alertChangedAt = SystemClock.uptimeMillis();
+                alert = s.on;
+                alertSince = s.since;
+                states.clear();
+                states.putAll(s.map);
+                types.clear();
+                types.addAll(s.types);
+                places.clear();
+                places.addAll(s.places);
+                alertReady = true;
+                alertOkAt = SystemClock.elapsedRealtime();
+                hub.changed();
+            });
         });
+    }
+
+    /** alerts.in.ua with the user's token: threat types and places. */
+    private static AlertState fromAlertsInUa(String region, String district, String token) throws Exception {
+        JSONObject a = new JSONObject(WeatherRepo.get("https://api.alerts.in.ua/v1/alerts/active.json?token="
+                + java.net.URLEncoder.encode(token, "UTF-8")));
+        JSONArray arr = a.getJSONArray("alerts");
+        AlertState st = new AlertState();
+        for (String o : OBLASTS) st.map.put(o, false);
+        java.util.Set<String> partTypes = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject x = arr.getJSONObject(i);
+            String oblast = x.optString("location_oblast");
+            String type = x.optString("location_type");
+            boolean whole = "oblast".equals(type);
+            if ((whole || "raion".equals(type)) && OBLASTS_SET.contains(oblast)) st.map.put(oblast, true);
+            if (!region.equals(oblast)) continue;
+            boolean mine = whole
+                    || "raion".equals(type) && (district.isEmpty() || district.equals(x.optString("location_title")))
+                    || !district.isEmpty() && district.equals(x.optString("location_raion"));
+            if (!whole) {
+                String title = shortPlace(x.optString("location_title"));
+                if (!title.isEmpty() && !st.places.contains(title)) st.places.add(title);
+            }
+            if (mine) {
+                st.on = true;
+                st.types.add(x.optString("alert_type"));
+                long since = iso(x.optString("started_at"));
+                if (since > 0 && (st.since == 0 || since < st.since)) st.since = since;
+            } else {
+                partTypes.add(x.optString("alert_type"));
+            }
+        }
+        if (!st.on) st.types.addAll(partTypes);
+        return st;
+    }
+
+    /** siren.pp.ua: public, no key, alerts down to communities. Only "Red" levels count. */
+    private AlertState fromSiren(String region, String district) throws Exception {
+        java.util.Map<String, String> tree = sirenTree;
+        if (tree == null) {
+            tree = loadSirenTree();   // without it districts cannot be placed: fail over to the next source
+            sirenTree = tree;
+        }
+        JSONArray arr = new JSONArray(WeatherRepo.get(SIREN + "alerts"));
+        AlertState st = new AlertState();
+        for (String o : OBLASTS) st.map.put(o, false);
+        String regionId = null;
+        for (java.util.Map.Entry<String, String> en : SIREN_STATES.entrySet()) if (en.getValue().equals(region)) regionId = en.getKey();
+        java.util.Set<String> partTypes = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject entry = arr.getJSONObject(i);
+            String entryId = entry.optString("regionId");
+            JSONArray active = entry.optJSONArray("activeAlerts");
+            if (active == null) continue;
+            for (int k = 0; k < active.length(); k++) {
+                JSONObject al = active.getJSONObject(k);
+                if (!red(al)) continue;
+                String id = al.optString("regionId");
+                String type = sirenType(al.optString("type"));
+                String state = SIREN_STATES.get(id);
+                if ("State".equals(al.optString("regionType")) && state != null && OBLASTS_SET.contains(state)) {
+                    st.map.put(state, true);
+                    if (id.equals(regionId)) {
+                        st.on = true;
+                        st.types.add(type);
+                        long since = sirenSince(al);
+                        if (since > 0 && (st.since == 0 || since < st.since)) st.since = since;
+                    }
+                    continue;
+                }
+                // a district or community alert: which region is it in?
+                String owner = tree.get(id);
+                if (owner == null) owner = tree.get(entryId);
+                if (owner == null) owner = CITY_STATES.get(id);
+                // the cities of Kharkiv and Zaporizhzhia have alerts of their own, like a district
+                boolean isDistrict = "District".equals(al.optString("regionType")) || CITY_STATES.containsKey(id);
+                if (owner != null && isDistrict && OBLASTS_SET.contains(owner)) st.map.put(owner, true);   // shaded on the map
+                if (owner == null || !owner.equals(region)) continue;
+                boolean mine = isDistrict ? district.isEmpty() || district.equals(id)
+                        : !district.isEmpty() && district.equals(DISTRICT_OF.get(id));
+                if (mine) {
+                    st.on = true;
+                    st.types.add(type);
+                    long since = sirenSince(al);
+                    if (since > 0 && (st.since == 0 || since < st.since)) st.since = since;
+                } else {
+                    partTypes.add(type);
+                }
+                String name = isDistrict ? NAMES_BY_ID.get(id) : null;
+                if (name == null) name = id.equals(entryId) ? entry.optString("regionName") : null;
+                String title = shortPlace(name == null ? "" : name);
+                if (!title.isEmpty() && !st.places.contains(title)) st.places.add(title);
+            }
+        }
+        if (!st.on) st.types.addAll(partTypes);
+        return st;
+    }
+
+    /** Fallback: ubilling.net.ua. It marks a whole region even for one community, so no partial info. */
+    private static AlertState fromUbilling(String region) throws Exception {
+        JSONObject o = new JSONObject(WeatherRepo.get("https://ubilling.net.ua/aerialalerts/"));
+        JSONObject all = o.getJSONObject("states");
+        AlertState st = new AlertState();
+        java.util.Iterator<String> keys = all.keys();
+        while (keys.hasNext()) {
+            String k = keys.next();
+            JSONObject v = all.optJSONObject(k);
+            if (v != null && OBLASTS_SET.contains(k)) st.map.put(k, v.optBoolean("alertnow", false));
+        }
+        JSONObject mine = all.optJSONObject(region);
+        st.on = mine != null && mine.optBoolean("alertnow", false);
+        if (st.on) {
+            try {
+                SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+                f.setTimeZone(TimeZone.getTimeZone("Europe/Kyiv"));
+                st.since = f.parse(mine.optString("changed")).getTime();
+            } catch (Exception ignored) {}
+        }
+        // for calm regions "changed" is only the cache time, so no "calm for" here
+        return st;
+    }
+
+    private static final java.util.Map<String, String> NAMES_BY_ID = new java.util.concurrent.ConcurrentHashMap<>();
+    /** community id -> its district id */
+    private static final java.util.Map<String, String> DISTRICT_OF = new java.util.concurrent.ConcurrentHashMap<>();
+    /** region name -> its districts as {id, name} */
+    private static final java.util.Map<String, List<String[]>> DISTRICTS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Districts of a region for the settings, {siren id, name}. Blocking, call from a background thread. */
+    List<String[]> districts(String region) throws Exception {
+        if (sirenTree == null) sirenTree = loadSirenTree();
+        List<String[]> d = DISTRICTS.get(region);
+        return d == null ? new ArrayList<String[]>() : d;
+    }
+
+    /** Fetch alerts on the next tick, after the region or district changed. */
+    void refreshAlertsSoon() {
+        alertFetched = 0;
+    }
+
+    /** Walks the siren.pp.ua region tree: every district and community id -> its region name. */
+    private static java.util.Map<String, String> loadSirenTree() throws Exception {
+        JSONObject o = new JSONObject(WeatherRepo.get(SIREN + "regions"));
+        JSONArray states = o.getJSONArray("states");
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        for (int i = 0; i < states.length(); i++) {
+            JSONObject s = states.getJSONObject(i);
+            String name = SIREN_STATES.get(s.optString("regionId"));
+            if (name == null) continue;
+            List<String[]> list = new ArrayList<>();
+            JSONArray kids = s.optJSONArray("regionChildIds");
+            if (kids != null) for (int k = 0; k < kids.length(); k++) {
+                JSONObject d = kids.getJSONObject(k);
+                if ("District".equals(d.optString("regionType"))) list.add(new String[]{d.optString("regionId"), d.optString("regionName")});
+            }
+            java.util.Collections.sort(list, (x, y) -> x[1].compareTo(y[1]));
+            DISTRICTS.put(name, list);
+            walk(kids, name, null, out);
+        }
+        return out;
+    }
+
+    private static void walk(JSONArray kids, String state, String district, java.util.Map<String, String> out) throws Exception {
+        if (kids == null) return;
+        for (int i = 0; i < kids.length(); i++) {
+            JSONObject k = kids.getJSONObject(i);
+            String id = k.optString("regionId");
+            out.put(id, state);
+            NAMES_BY_ID.put(id, k.optString("regionName"));
+            String d = district;
+            if ("District".equals(k.optString("regionType"))) d = id;
+            else if (district != null) DISTRICT_OF.put(id, district);
+            walk(k.optJSONArray("regionChildIds"), state, d, out);
+        }
+    }
+
+    /** siren.pp.ua state ids. Kharkiv and Zaporizhzhia cities have their own ids, see CITY_STATES. */
+    static final java.util.Map<String, String> SIREN_STATES = new java.util.HashMap<>();
+    static final java.util.Map<String, String> CITY_STATES = new java.util.HashMap<>();
+    static final java.util.Set<String> OBLASTS_SET = new java.util.HashSet<>(java.util.Arrays.asList(OBLASTS));
+    static {
+        String[][] ids = {{"4", "Вінницька область"}, {"8", "Волинська область"}, {"9", "Дніпропетровська область"},
+                {"28", "Донецька область"}, {"10", "Житомирська область"}, {"11", "Закарпатська область"},
+                {"12", "Запорізька область"}, {"13", "Івано-Франківська область"}, {"14", "Київська область"},
+                {"31", "м. Київ"}, {"15", "Кіровоградська область"}, {"16", "Луганська область"},
+                {"27", "Львівська область"}, {"17", "Миколаївська область"}, {"18", "Одеська область"},
+                {"19", "Полтавська область"}, {"5", "Рівненська область"}, {"20", "Сумська область"},
+                {"21", "Тернопільська область"}, {"22", "Харківська область"}, {"23", "Херсонська область"},
+                {"3", "Хмельницька область"}, {"24", "Черкаська область"}, {"26", "Чернівецька область"},
+                {"25", "Чернігівська область"}};
+        for (String[] p : ids) SIREN_STATES.put(p[0], p[1]);
+        CITY_STATES.put("1293", "Харківська область");
+        CITY_STATES.put("564", "Запорізька область");
+        NAMES_BY_ID.put("1293", "м. Харків");
+        NAMES_BY_ID.put("564", "м. Запоріжжя");
+    }
+
+    private static boolean red(JSONObject al) {
+        JSONArray lv = al.optJSONArray("activeAlertLevels");
+        if (lv == null || lv.length() == 0) return true;
+        for (int i = 0; i < lv.length(); i++) {
+            JSONObject l = lv.optJSONObject(i);
+            if (l != null && "Red".equals(l.optString("alertLevel"))) return true;
+        }
+        return false;
+    }
+
+    private static long sirenSince(JSONObject al) {
+        JSONArray lv = al.optJSONArray("activeAlertLevels");
+        long best = 0;
+        if (lv != null) for (int i = 0; i < lv.length(); i++) {
+            JSONObject l = lv.optJSONObject(i);
+            if (l == null) continue;
+            long t = iso(l.optString("createdAt"));
+            if (t > 0 && (best == 0 || t < best)) best = t;
+        }
+        return best != 0 ? best : iso(al.optString("lastUpdate"));
+    }
+
+    /** "2026-12-03T23:50:42.619496Z" or "...42.000Z" -> epoch ms (UTC), 0 if unreadable. */
+    static long iso(String s) {
+        if (s == null || s.length() < 19) return 0;
+        try {
+            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+            f.setTimeZone(TimeZone.getTimeZone("UTC"));
+            return f.parse(s.substring(0, 19)).getTime();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static String sirenType(String t) {
+        switch (t) {
+            case "ARTILLERY": return "artillery_shelling";
+            case "URBAN_FIGHTS": return "urban_fights";
+            case "CHEMICAL": return "chemical";
+            case "NUCLEAR": return "nuclear";
+            default: return "air_raid";
+        }
+    }
+
+    /** "м. Нікополь та Нікопольська територіальна громада" -> "Нікополь". */
+    static String shortPlace(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        if (s.startsWith("м. ")) {
+            int and = s.indexOf(" та ");
+            s = (and > 0 ? s.substring(3, and) : s.substring(3)).trim();
+        }
+        s = s.replace(" територіальна громада", " громада").replace(" район", " р-н");
+        return s;
     }
 
     /** Names of other regions under alert, short form. */
