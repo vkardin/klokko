@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android tools
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          BT="$SDK/build-tools/34.0.0"
+          mkdir -p "$RUNNER_TEMP/tools"
+          ln -s "$SDK/platforms/android-34/android.jar" "$RUNNER_TEMP/tools/android.jar"
+          ln -s "$BT/aapt2" "$RUNNER_TEMP/tools/aapt2"
+          ln -s "$BT/lib/d8.jar" "$RUNNER_TEMP/tools/d8.jar"
+          ln -s "$BT/lib/apksigner.jar" "$RUNNER_TEMP/tools/apksigner.jar"
+
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "KEYSTORE_BASE64 secret is missing"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          TOOLS="$RUNNER_TEMP/tools" KS="$RUNNER_TEMP/release.jks" ./build.sh
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Check
+        run: |
+          APK=$(ls build/Klokko-*.apk)
+          java -jar "$RUNNER_TEMP/tools/apksigner.jar" verify --print-certs "$APK" | grep -i "SHA-256"
+          "$RUNNER_TEMP/tools/aapt2" dump badging "$APK" | head -1
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Release notes
+        run: |
+          VERSION=$(grep -o 'versionName="[^"]*"' src/main/AndroidManifest.xml | cut -d'"' -f2)
+          awk -v v="## $VERSION" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Klokko ${{ env.VERSION }}
+          body_path: ${{ runner.temp }}/notes.md
+          files: ${{ env.APK }}
