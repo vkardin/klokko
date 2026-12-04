@@ -1,0 +1,9 @@
+build/
+bridge/build/
+signing/
+*.jks
+*.keystore
+*.apk
+password.txt
+.DS_Store
+.idea/

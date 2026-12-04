@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Klokko (старая)</string>
+    <string name="title">Klokko переехал</string>
+    <string name="text">Установите новый Klokko и откройте его: он сам заберёт отсюда ваши настройки. После этого старую версию можно удалить.</string>
+    <string name="open">Открыть новый Klokko</string>
+    <string name="remove">Удалить старую версию</string>
+</resources>

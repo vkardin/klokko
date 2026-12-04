@@ -1,0 +1,1193 @@
+package io.github.vkardin.klokko;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.TextPaint;
+import android.view.GestureDetector;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The whole standby screen in a single view. Pages slide horizontally, styles slide vertically
+ * (on the widgets page each half has its own stack). Redraws are scheduled only as often as the
+ * visible face needs: once a minute for most digital clocks, once a second with a seconds hand.
+ */
+public class StandbyRoot extends View {
+
+    interface Host {
+        void onNight(boolean night, float dim);
+        void openSettings();
+        void exit();
+        /** Shows a reply box for a notification; false if this host cannot. */
+        boolean reply(Hub.NotifItem it);
+        void onSunrise(float level);
+    }
+
+    static final String PAGE_CLOCK = "clock", PAGE_WIDGETS = "widgets", PAGE_MUSIC = "music", PAGE_PHOTOS = "photos", PAGE_DELIVERY = "delivery", PAGE_UA = "ua", PAGE_TIMER = "timer", PAGE_WEATHER = "weather";
+
+    final Env env;
+    private Host host;
+    private final boolean preview;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Map<String, Face> clockFaces = new LinkedHashMap<>();
+    private final Map<String, Face> widgetFaces = new LinkedHashMap<>();
+    private final Map<String, Face> musicFaces = new LinkedHashMap<>();
+    private final List<Face> photos = Photos.faces();
+    private int photoIdx;
+    private final List<Face> delivery = Delivery.faces();
+    private int deliveryIdx;
+    private final List<Face> uaFaces = Ua.faces();
+    private int uaIdx;
+    private final List<Face> timers = Timer.faces();
+    private int timerIdx;
+    private final List<Face> weatherFaces = WeatherFaces.faces();
+    private int weatherIdx;
+    private long seenAlert, seenNear, lastUaTick;
+    private float sunrise;
+    private long seenDelivery;
+    private boolean sleeping, forceNight;
+    private int lastCycle = -1;
+    private final RectF scaled = new RectF();
+    private int safeL, safeT, safeR, safeB;
+
+    // own rotation, so landscape works even with the system auto-rotate turned off
+    private int vRot;                       // 0, 90 (left side up) or 270 (right side up)
+    private android.view.OrientationEventListener orient;
+    private final android.graphics.Matrix vm = new android.graphics.Matrix(), vmInv = new android.graphics.Matrix();
+
+    private float vw() { return vRot == 0 ? getWidth() : getHeight(); }
+
+    private float vh() { return vRot == 0 ? getHeight() : getWidth(); }
+
+    private void startOrientation() {
+        if (preview || orient != null) return;
+        orient = new android.view.OrientationEventListener(getContext()) {
+            @Override public void onOrientationChanged(int deg) {
+                if (deg == ORIENTATION_UNKNOWN) return;
+                int want = vRot;
+                if (deg >= 65 && deg <= 115) want = 90;
+                else if (deg >= 245 && deg <= 295) want = 270;
+                else if (deg >= 335 || deg <= 25) want = 0;
+                String mode = Prefs.str(getContext(), Prefs.ORIENTATION, "auto");
+                if ("portrait".equals(mode) || "system".equals(mode)) want = 0;
+                if ("landscape".equals(mode) && want == 0) want = vRot == 0 ? 270 : vRot;
+                // the window itself already turned: nothing to do
+                if (getWidth() > getHeight()) want = 0;
+                if (want != vRot) {
+                    vRot = want;
+                    invalidate();
+                }
+            }
+        };
+        if (orient.canDetectOrientation()) orient.enable();
+    }
+
+    private void stopOrientation() {
+        if (orient != null) orient.disable();
+        orient = null;
+        vRot = 0;
+    }
+
+    private void updateMatrix() {
+        vm.reset();
+        if (vRot == 90) { vm.setRotate(-90); vm.postTranslate(0, getHeight()); }
+        else if (vRot == 270) { vm.setRotate(90); vm.postTranslate(getWidth(), 0); }
+        vm.invert(vmInv);
+    }
+
+    /** Keeps text clear of the camera cutout while the background still fills the whole screen. */
+    @Override public android.view.WindowInsets onApplyWindowInsets(android.view.WindowInsets in) {
+        android.view.DisplayCutout dc = android.os.Build.VERSION.SDK_INT >= 28 ? in.getDisplayCutout() : null;
+        if (dc != null) {
+            safeL = dc.getSafeInsetLeft();
+            safeT = dc.getSafeInsetTop();
+            safeR = dc.getSafeInsetRight();
+            safeB = dc.getSafeInsetBottom();
+        } else {
+            safeL = safeT = safeR = safeB = 0;
+        }
+        invalidate();
+        return super.onApplyWindowInsets(in);
+    }
+
+    private final List<String> pages = new ArrayList<>();
+    private final List<String> allPages = new ArrayList<>();
+    private final List<Face> clocks = new ArrayList<>();
+    private final List<Face> music = new ArrayList<>();
+    private final List<Face> left = new ArrayList<>();
+    private final List<Face> right = new ArrayList<>();
+    private int page, clockIdx, musicIdx, leftIdx, rightIdx;
+
+    // gestures
+    private final GestureDetector gestures;
+    private VelocityTracker velocity;
+    private final int slop;
+    private float downX, downY;
+    private int axis; // 0 none, 1 horizontal, 2 vertical
+    private int vTarget; // 0 page, 1 left panel, 2 right panel
+    private float dragX, dragY;
+    private ValueAnimator anim;
+    private boolean running;
+    private int jumpTarget = -1;
+
+    // overlay
+    private float overlay;
+    private ValueAnimator overlayAnim;
+    private final RectF gearRect = new RectF();
+    private final RectF content = new RectF();
+    private final RectF leftRect = new RectF(), rightRect = new RectF();
+
+    // night
+    private boolean night;
+    private SensorManager sensors;
+    private float lux = -1;
+    private long luxSince;
+    private boolean luxDark;
+
+    private boolean wasPlaying;
+    private final Set<Face> visibleFaces = new HashSet<>();
+    private final Hub hub;
+
+    public StandbyRoot(Context c) { this(c, false); }
+
+    StandbyRoot(Context c, boolean preview) {
+        super(c);
+        this.preview = preview;
+        env = new Env(c);
+        env.preview = false;
+        hub = Hub.get(c);
+        env.hub = hub;
+        for (Face f : Clocks.all()) clockFaces.put(f.id, f);
+        for (Face f : Widgets.all()) widgetFaces.put(f.id, f);
+        for (Face f : Music.all()) musicFaces.put(f.id, f);
+        slop = ViewConfiguration.get(c).getScaledTouchSlop();
+        gestures = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { return true; }
+
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                onTap(e.getX(), e.getY());
+                return true;
+            }
+
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                if (preview || host == null) return false;
+                if (Prefs.bool(getContext(), Prefs.DOUBLE_TAP_EXIT, true)) host.exit();
+                return true;
+            }
+
+            @Override public void onLongPress(MotionEvent e) {
+                if (axis != 0 || host == null) return;
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                host.openSettings();
+            }
+        });
+        loadConfig();
+        setFocusable(true);
+    }
+
+    void setHost(Host h) { host = h; }
+
+    // ------------------------------------------------------------------ config
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (sp, key) -> {
+        if (key == null) return;
+        boolean mine = key.equals(Prefs.PAGE_CURRENT) || key.equals(Prefs.CLOCK_CURRENT) || key.equals(Prefs.MUSIC_CURRENT)
+                || key.equals(Prefs.PHOTO_CURRENT) || key.equals(Prefs.DELIVERY_CURRENT)
+                || key.equals(Prefs.UA_CURRENT) || key.equals(Prefs.TIMER_CURRENT) || key.equals(Prefs.WEATHER_CURRENT)
+                || key.equals(Prefs.LEFT_IDX) || key.equals(Prefs.RIGHT_IDX);
+        if (mine && !StandbyRoot.this.preview) return;
+        if (key.equals(Prefs.LAT) || key.equals(Prefs.UNITS)) {
+            StandbyRoot.this.hub.weather.invalidate();
+            StandbyRoot.this.hub.weather.refresh(true);
+        }
+        loadConfig();
+        invalidate();
+    };
+
+    void loadConfig() {
+        Context c = getContext();
+        allPages.clear();
+        for (String s : Prefs.list(c, Prefs.PAGES, Prefs.join(Prefs.DEFAULT_PAGES))) {
+            if (s.equals(PAGE_CLOCK) || s.equals(PAGE_WIDGETS) || s.equals(PAGE_MUSIC) || s.equals(PAGE_PHOTOS) || s.equals(PAGE_DELIVERY)
+                    || s.equals(PAGE_UA) || s.equals(PAGE_TIMER) || s.equals(PAGE_WEATHER)) allPages.add(s);
+        }
+        if (allPages.isEmpty()) allPages.add(PAGE_CLOCK);
+        pages.clear();
+        pages.addAll(allPages);
+        filterPages();
+        fill(clocks, clockFaces, Prefs.list(c, Prefs.CLOCKS, String.join(",", clockFaces.keySet())));
+        fill(music, musicFaces, Prefs.list(c, Prefs.MUSIC, String.join(",", musicFaces.keySet())));
+        fill(left, widgetFaces, Prefs.list(c, Prefs.LEFT, Prefs.DEFAULT_LEFT));
+        fill(right, widgetFaces, Prefs.list(c, Prefs.RIGHT, Prefs.DEFAULT_RIGHT));
+        if (clocks.isEmpty()) clocks.add(clockFaces.get("bold"));
+        if (music.isEmpty()) music.add(musicFaces.get("lyrics"));
+        if (left.isEmpty()) left.add(widgetFaces.get("clock"));
+        if (right.isEmpty()) right.add(widgetFaces.get("calendar"));
+        page = clamp(Prefs.integer(c, Prefs.PAGE_CURRENT, 0), pages.size());
+        clockIdx = indexOf(clocks, Prefs.str(c, Prefs.CLOCK_CURRENT, "bold"));
+        musicIdx = indexOf(music, Prefs.str(c, Prefs.MUSIC_CURRENT, "lyrics"));
+        photoIdx = indexOf(photos, Prefs.str(c, Prefs.PHOTO_CURRENT, "photo_full"));
+        deliveryIdx = indexOf(delivery, Prefs.str(c, Prefs.DELIVERY_CURRENT, "delivery_status"));
+        uaIdx = indexOf(uaFaces, Prefs.str(c, Prefs.UA_CURRENT, "ua_overview"));
+        timerIdx = indexOf(timers, Prefs.str(c, Prefs.TIMER_CURRENT, "timer"));
+        weatherIdx = indexOf(weatherFaces, Prefs.str(c, Prefs.WEATHER_CURRENT, "wx_full"));
+        leftIdx = clamp(Prefs.integer(c, Prefs.LEFT_IDX, 0), left.size());
+        rightIdx = clamp(Prefs.integer(c, Prefs.RIGHT_IDX, 0), right.size());
+        env.reload(night);
+        if (host != null) host.onNight(night, dimLevel());
+        updateVisible();
+    }
+
+    /** Music and delivery show up only while they have something to show. */
+    private void filterPages() {
+        if (!Prefs.bool(getContext(), Prefs.SMART_PAGES, true) || preview) return;
+        for (int i = pages.size() - 1; i >= 0 && pages.size() > 1; i--) {
+            String id = pages.get(i);
+            if (PAGE_MUSIC.equals(id) && !hub.media.active()) pages.remove(i);
+            else if (PAGE_DELIVERY.equals(id) && hub.deliveries.isEmpty()) pages.remove(i);
+        }
+    }
+
+    /** Rebuilds the visible page list, keeping the current page if it is still there. */
+    private void refreshPages() {
+        if (axis != 0 || anim != null || pages.isEmpty()) return;
+        String cur = pages.get(clamp(page, pages.size()));
+        List<String> next = new ArrayList<>(allPages);
+        List<String> old = new ArrayList<>(pages);
+        pages.clear();
+        pages.addAll(next);
+        filterPages();
+        if (pages.equals(old)) return;
+        int i = pages.indexOf(cur);
+        if (i < 0) {
+            int home = pages.indexOf(PAGE_CLOCK);
+            page = home >= 0 ? home : 0;
+        } else page = i;
+        updateVisible();
+    }
+
+    private static void fill(List<Face> out, Map<String, Face> all, List<String> ids) {
+        out.clear();
+        for (String id : ids) {
+            Face f = all.get(id);
+            if (f != null) out.add(f);
+        }
+    }
+
+    private static int indexOf(List<Face> l, String id) {
+        for (int i = 0; i < l.size(); i++) if (l.get(i).id.equals(id)) return i;
+        return 0;
+    }
+
+    private static int clamp(int v, int size) {
+        return size == 0 ? 0 : Math.max(0, Math.min(size - 1, v));
+    }
+
+    private void save() {
+        if (preview) return;
+        Prefs.get(getContext()).edit()
+                .putInt(Prefs.PAGE_CURRENT, page)
+                .putString(Prefs.CLOCK_CURRENT, clocks.get(clockIdx).id)
+                .putString(Prefs.MUSIC_CURRENT, music.get(musicIdx).id)
+                .putString(Prefs.PHOTO_CURRENT, photos.get(photoIdx).id)
+                .putString(Prefs.DELIVERY_CURRENT, delivery.get(deliveryIdx).id)
+                .putString(Prefs.UA_CURRENT, uaFaces.get(uaIdx).id)
+                .putString(Prefs.TIMER_CURRENT, timers.get(timerIdx).id)
+                .putString(Prefs.WEATHER_CURRENT, weatherFaces.get(weatherIdx).id)
+                .putInt(Prefs.LEFT_IDX, leftIdx)
+                .putInt(Prefs.RIGHT_IDX, rightIdx)
+                .apply();
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        Prefs.get(getContext()).registerOnSharedPreferenceChangeListener(prefsListener);
+        resume();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        pause();
+        Prefs.get(getContext()).unregisterOnSharedPreferenceChangeListener(prefsListener);
+        super.onDetachedFromWindow();
+    }
+
+    void resume() {
+        if (running) return;
+        running = true;
+        hub.acquire(onData);
+        wasPlaying = hub.media.playing;
+        if (!preview) startSensors();
+        startOrientation();
+        updateNight();
+        updateVisible();
+        invalidate();
+        if (!preview) showOverlay(true);
+    }
+
+    void pause() {
+        if (!running) return;
+        running = false;
+        handler.removeCallbacksAndMessages(null);
+        stopSensors();
+        stopOrientation();
+        for (Face f : visibleFaces) f.visible(env, false);
+        visibleFaces.clear();
+        hub.release(onData);
+        if (anim != null) anim.cancel();
+    }
+
+    private final Runnable onData = () -> {
+        refreshPages();
+        MediaHub mh = StandbyRoot.this.hub.media;
+        boolean playing = mh.playing;
+        long nowUp = SystemClock.uptimeMillis();
+        boolean fresh = playing && !wasPlaying && nowUp - StandbyRoot.this.lastPlayingAt > 90_000;   // a new listening session, not a track change
+        if (fresh && !StandbyRoot.this.preview && Prefs.bool(getContext(), Prefs.AUTO_MUSIC, false)) {
+            int mi = pages.indexOf(PAGE_MUSIC);
+            if (mi >= 0 && mi != page && axis == 0 && anim == null) jumpTo(mi);
+        }
+        if (playing) StandbyRoot.this.lastPlayingAt = nowUp;
+        wasPlaying = playing;
+        String track = mh.has() && playing ? mh.title + "\u0000" + mh.artist : null;
+        if (track != null && !track.equals(StandbyRoot.this.lastTrack)) {
+            StandbyRoot.this.lastTrack = track;
+            if (!PAGE_MUSIC.equals(pages.get(page))) {
+                info(getContext().getString(R.string.now_playing), mh.title, mh.artist,
+                        mh.art != null ? new android.graphics.drawable.BitmapDrawable(getResources(), mh.art) : null, PAGE_MUSIC);
+            }
+        }
+        UaRepo ua = StandbyRoot.this.hub.ua;
+        if (ua.alertChangedAt != 0 && ua.alertChangedAt != seenAlert) {
+            seenAlert = ua.alertChangedAt;
+            if (ua.alert && !StandbyRoot.this.preview) {
+                buzz(new long[]{0, 500, 250, 500, 250, 500});
+                int ui = pages.indexOf(PAGE_UA);
+                if (Prefs.bool(getContext(), Prefs.AUTO_ALERT, true) && ui >= 0 && axis == 0 && anim == null) {
+                    uaIdx = 0;
+                    if (ui != page) jumpTo(ui);
+                }
+            }
+        }
+        long near = StandbyRoot.this.hub.deliveryNearAt;
+        if (near != 0 && near != seenNear) {
+            seenNear = near;
+            if (!StandbyRoot.this.preview) buzz(new long[]{0, 120, 100, 120, 100, 250});
+        }
+        long dn = StandbyRoot.this.hub.deliveryNewAt;
+        if (dn != 0 && dn != seenDelivery) {
+            seenDelivery = dn;
+            int di = pages.indexOf(PAGE_DELIVERY);
+            if (!StandbyRoot.this.preview && Prefs.bool(getContext(), Prefs.AUTO_DELIVERY, false)) {
+                if (di >= 0 && di != page && axis == 0 && anim == null) jumpTo(di);
+            } else if (!StandbyRoot.this.hub.deliveries.isEmpty() && (di < 0 || di != page)) {
+                Hub.Delivery d = StandbyRoot.this.hub.deliveries.get(0);
+                String eta = d.eta();
+                info(d.app, d.title + (eta != null ? " · " + eta : ""), d.text, d.icon, PAGE_DELIVERY);
+            }
+        }
+        invalidate();
+    };
+
+    private final Runnable tick = this::invalidate;
+    private long lastPlayingAt;
+    private String lastTrack;
+
+    /** Klokko's own small card (now playing, delivery status) when that page is not on screen. */
+    private void info(String head, String title, String text, android.graphics.drawable.Drawable icon, String pageId) {
+        if (preview || !Prefs.bool(getContext(), Prefs.INFO_BANNERS, true)) return;
+        Hub.NotifItem it = new Hub.NotifItem();
+        it.key = "nocta:" + pageId;
+        it.app = head == null ? "" : head;
+        it.title = title == null ? "" : title;
+        it.text = text == null ? "" : text;
+        it.icon = icon;
+        it.when = System.currentTimeMillis();
+        it.page = pageId;
+        hub.banner = it;
+        hub.bannerAt = SystemClock.uptimeMillis();
+        invalidate();
+    }
+
+    private void buzz(long[] pattern) {
+        try {
+            android.os.Vibrator v = getContext().getSystemService(android.os.Vibrator.class);
+            if (v != null && v.hasVibrator()) v.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1));
+        } catch (RuntimeException ignored) {}
+    }
+
+    // ------------------------------------------------------------------ night mode
+
+    private void startSensors() {
+        String mode = Prefs.str(getContext(), Prefs.NIGHT, "auto");
+        if (!"auto".equals(mode)) return;
+        sensors = (SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
+        if (sensors == null) return;
+        Sensor light = sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
+        if (light != null) sensors.registerListener(lightListener, light, SensorManager.SENSOR_DELAY_NORMAL);
+    }
+
+    private void stopSensors() {
+        if (sensors != null) sensors.unregisterListener(lightListener);
+        sensors = null;
+    }
+
+    private final SensorEventListener lightListener = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent ev) {
+            float v = ev.values[0];
+            lux = v;
+            int thr = Prefs.integer(getContext(), Prefs.NIGHT_LUX, 4);
+            boolean dark = luxDark ? v < thr * 2.5f + 2 : v < thr;
+            long now = SystemClock.uptimeMillis();
+            if (dark != luxDark) {
+                if (luxSince == 0) luxSince = now;
+                if (now - luxSince > 2500) {
+                    luxDark = dark;
+                    luxSince = 0;
+                    updateNight();
+                }
+            } else {
+                luxSince = 0;
+            }
+        }
+
+        @Override public void onAccuracyChanged(Sensor s, int a) {}
+    };
+
+    private void updateNight() {
+        String mode = Prefs.str(getContext(), Prefs.NIGHT, "auto");
+        boolean n;
+        switch (mode) {
+            case "always": n = true; break;
+            case "off": n = false; break;
+            case "schedule": {
+                Calendar cal = Calendar.getInstance();
+                int m = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+                int from = Prefs.integer(getContext(), Prefs.NIGHT_FROM, 22 * 60);
+                int to = Prefs.integer(getContext(), Prefs.NIGHT_TO, 7 * 60);
+                n = from <= to ? (m >= from && m < to) : (m >= from || m < to);
+                break;
+            }
+            default: n = luxDark;
+        }
+        if (forceNight) n = true;
+        if (preview) n = "always".equals(mode);
+        if (n != night) {
+            night = n;
+            env.reload(night);
+            invalidate();
+        }
+        if (host != null) host.onNight(night, dimLevel());
+    }
+
+    private float dimLevel() {
+        return Prefs.integer(getContext(), Prefs.NIGHT_DIM, 40) / 100f;
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    @Override protected void onDraw(Canvas c) {
+        if (getWidth() < 2 || getHeight() < 2) return;
+        if (sleeping) {
+            c.drawColor(0xFF000000);
+            handler.removeCallbacks(tick);
+            return;
+        }
+        env.tick();
+        env.smooth = !preview && hub.charging && Prefs.bool(getContext(), Prefs.SMOOTH, true);
+        cycle();
+        refreshPages();
+        if (env.uptime - lastUaTick > 5000) {
+            lastUaTick = env.uptime;
+            hub.expireDeliveries();
+            hub.ua.tick();
+            updateSunrise();
+        }
+        env.controls = overlay > 0.01f;
+        if ("schedule".equals(Prefs.str(getContext(), Prefs.NIGHT, "auto")) && env.second() == 0) updateNight();
+        c.drawColor(env.p.bg);
+        if (getWidth() > getHeight() && vRot != 0) vRot = 0;
+        updateMatrix();
+        c.save();
+        c.concat(vm);
+        float w = vw(), h = vh();
+        env.viewW = w;
+        float padX = w * (w > h ? 0.025f : 0.04f), padY = h * (w > h ? 0.045f : 0.03f);
+        // symmetric margins so faces stay centred, plus the cutout on its own side
+        float sx = Math.max(safeL, safeR), sy = Math.max(safeT, safeB);
+        if (vRot != 0) { float t = sx; sx = sy; sy = t; }   // the cutout turns with the picture
+        content.set(padX + sx, padY + sy, w - padX - sx, h - padY - sy);
+        drawBackground(c, w, h);
+        if (sunrise > 0) drawSunrise(c, w, h);
+        c.save();
+        if (!preview && Prefs.bool(getContext(), Prefs.BURN_IN, true)) {
+            double a = Math.toRadians((env.hour() * 60 + env.minute()) * 37 % 360);
+            float d = 5 * env.dp;
+            c.translate((float) Math.cos(a) * d, (float) Math.sin(a) * d);
+        }
+        if (axis == 1 || (anim != null && dragX != 0)) {
+            int n = pages.size();
+            drawPage(c, page, dragX, true);
+            if (dragX < 0) drawPage(c, jumpTarget >= 0 ? jumpTarget : (page + 1) % n, dragX + w, false);
+            else if (dragX > 0) drawPage(c, (page - 1 + n) % n, dragX - w, false);
+        } else {
+            drawPage(c, page, 0, true);
+        }
+        c.restore();
+        if (overlay > 0.01f) drawOverlay(c, w, h);
+        drawAlertPill(c, w, h);
+        drawBanner(c, w, h);
+        if (env.p.night && !preview) {
+            float dim = dimLevel();
+            if (dim > 0) c.drawColor(Palette.alpha(0xFF000000, dim * 0.7f));
+        }
+        c.restore();
+        schedule();
+    }
+
+    private void drawPage(Canvas c, int idx, float dx, boolean main) {
+        String id = pages.get(idx);
+        c.save();
+        c.translate(dx, 0);
+        switch (id) {
+            case PAGE_WIDGETS: drawWidgets(c, main); break;
+            case PAGE_MUSIC: drawStack(c, scaledContent(), music, musicIdx, main && vTarget == 0); break;
+            case PAGE_PHOTOS: drawStack(c, content, photos, photoIdx, main && vTarget == 0); break;
+            case PAGE_DELIVERY: drawStack(c, content, delivery, deliveryIdx, main && vTarget == 0); break;
+            case PAGE_UA: drawStack(c, content, uaFaces, uaIdx, main && vTarget == 0); break;
+            case PAGE_TIMER: drawStack(c, content, timers, timerIdx, main && vTarget == 0); break;
+            case PAGE_WEATHER: drawStack(c, content, weatherFaces, weatherIdx, main && vTarget == 0); break;
+            default: drawStack(c, scaledContent(), clocks, clockIdx, main && vTarget == 0);
+        }
+        c.restore();
+    }
+
+    private void drawWidgets(Canvas c, boolean main) {
+        float gap = Math.min(content.width(), content.height()) * 0.04f;
+        if (content.width() >= content.height()) {
+            float half = (content.width() - gap) / 2;
+            leftRect.set(content.left, content.top, content.left + half, content.bottom);
+            rightRect.set(content.right - half, content.top, content.right, content.bottom);
+        } else {
+            float half = (content.height() - gap) / 2;
+            leftRect.set(content.left, content.top, content.right, content.top + half);
+            rightRect.set(content.left, content.bottom - half, content.right, content.bottom);
+        }
+        drawStack(c, leftRect, left, leftIdx, main && vTarget == 1);
+        drawStack(c, rightRect, right, rightIdx, main && vTarget == 2);
+        if (env.controls) {
+            drawStackDots(c, leftRect, left.size(), leftIdx);
+            drawStackDots(c, rightRect, right.size(), rightIdx);
+        }
+    }
+
+    private void drawStackDots(Canvas c, RectF r, int n, int idx) {
+        if (n < 2) return;
+        float s = 3 * env.dp, gap = 9 * env.dp;
+        float x = r.right - 8 * env.dp;
+        float y0 = r.centerY() - (n - 1) * gap / 2;
+        for (int i = 0; i < n; i++) {
+            c.drawCircle(x, y0 + i * gap, i == idx ? s * 1.3f : s,
+                    Draw.fill(Palette.alpha(i == idx ? env.p.fg : env.p.fgDim, overlay)));
+        }
+    }
+
+    private void drawStack(Canvas c, RectF r, List<Face> list, int idx, boolean dragging) {
+        Face f = list.get(clamp(idx, list.size()));
+        boolean moving = dragging && dragY != 0 && list.size() > 1;
+        if (!moving) {
+            f.draw(c, r, env);
+            return;
+        }
+        float h = r.height() + content.top;
+        c.save();
+        c.clipRect(r.left - 2, r.top - 2, r.right + 2, r.bottom + 2);
+        float frac = Math.min(1, Math.abs(dragY) / h);
+        int n = list.size();
+        Face other = dragY < 0 ? list.get((idx + 1) % n) : list.get((idx - 1 + n) % n);
+        int save = c.saveLayerAlpha(r.left - 2, r.top - 2, r.right + 2, r.bottom + 2, Math.round(255 * (1 - frac)));
+        c.translate(0, dragY);
+        f.draw(c, r, env);
+        c.restoreToCount(save);
+        save = c.saveLayerAlpha(r.left - 2, r.top - 2, r.right + 2, r.bottom + 2, Math.round(255 * frac));
+        c.translate(0, dragY < 0 ? dragY + h : dragY - h);
+        other.draw(c, r, env);
+        c.restoreToCount(save);
+        c.restore();
+    }
+
+    private void drawOverlay(Canvas c, float w, float h) {
+        Palette p = env.p;
+        int n = pages.size();
+        float dot = 3.2f * env.dp, gap = 12 * env.dp;
+        float y = h - 14 * env.dp;
+        float x0 = w / 2 - (n - 1) * gap / 2;
+        for (int i = 0; i < n; i++) {
+            c.drawCircle(x0 + i * gap, y, i == page ? dot * 1.35f : dot,
+                    Draw.fill(Palette.alpha(i == page ? p.fg : p.fgDim, overlay)));
+        }
+        // style name pill
+        String label = currentLabel();
+        if (label != null) {
+            TextPaint t = Draw.text(Fonts.get(getContext(), Fonts.TEXT_MEDIUM), 13 * env.dp, Palette.alpha(p.fg, overlay));
+            float tw = t.measureText(label);
+            float ph = 30 * env.dp;
+            Draw.tmp.set(w / 2 - tw / 2 - 14 * env.dp, 12 * env.dp, w / 2 + tw / 2 + 14 * env.dp, 12 * env.dp + ph);
+            c.drawRoundRect(Draw.tmp, ph / 2, ph / 2, Draw.fill(Palette.alpha(Palette.mix(p.bg, p.fg, 0.14f), overlay * 0.95f)));
+            t.setTextAlign(Paint.Align.CENTER);
+            c.drawText(label, w / 2, Draw.tmp.centerY() + 4.5f * env.dp, t);
+            t.setTextAlign(Paint.Align.LEFT);
+        }
+        if (host != null) {
+            float gs = 40 * env.dp;
+            gearRect.set(w - gs - 12 * env.dp, 8 * env.dp, w - 12 * env.dp, 8 * env.dp + gs);
+            c.drawCircle(gearRect.centerX(), gearRect.centerY(), gs / 2,
+                    Draw.fill(Palette.alpha(Palette.mix(p.bg, p.fg, 0.14f), overlay * 0.95f)));
+            Draw.gear(c, gearRect.centerX(), gearRect.centerY(), gs * 0.5f, Palette.alpha(p.fg, overlay));
+        } else {
+            gearRect.setEmpty();
+        }
+    }
+
+    /** Small red pill on every page while an air raid alert is on. */
+    private void drawAlertPill(Canvas c, float w, float h) {
+        UaRepo ua = hub.ua;
+        if (preview || !ua.alert || PAGE_UA.equals(pages.get(page)) || bannerProgress() > 0) return;
+        float dp = env.dp;
+        String style = Prefs.str(getContext(), Prefs.ALERT_STYLE, "pill");
+        if ("off".equals(style)) return;
+        if ("dot".equals(style)) {
+            float rr = 17 * dp, cx = 14 * dp + rr, cy2 = 12 * dp + rr;
+            c.drawCircle(cx, cy2, rr, Draw.fill(env.p.night ? 0xFF7A1A16 : 0xFFE0302A));
+            threatIcon(c, cx, cy2, rr * 1.15f, ua.types.isEmpty() ? "air_raid" : ua.types.iterator().next());
+            return;
+        }
+        String s = getContext().getString(R.string.alert_on) + (ua.alertSince > 0 ? " · " + Ua.since(env, ua.alertSince) : "");
+        android.text.TextPaint t = Draw.text(Fonts.get(getContext(), Fonts.TEXT_BOLD), 13 * dp, 0xFFFFFFFF);
+        float tw = t.measureText(s);
+        RectF r = new RectF(14 * dp, 12 * dp, 14 * dp + tw + 34 * dp, 42 * dp);
+        c.drawRoundRect(r, 15 * dp, 15 * dp, Draw.fill(env.p.night ? 0xFF7A1A16 : 0xFFE0302A));
+        c.drawCircle(r.left + 14 * dp, r.centerY(), 4 * dp, Draw.fill(0xFFFFFFFF));
+        c.drawText(s, r.left + 24 * dp, r.centerY() + 4.5f * dp, t);
+    }
+
+    /** White glyph for the threat type: rocket for air raid, burst for shelling, etc. */
+    static void threatIcon(Canvas c, float cx, float cy, float s, String type) {
+        int w = 0xFFFFFFFF;
+        android.graphics.Path p = Draw.p();
+        switch (type) {
+            case "artillery_shelling": {
+                for (int i = 0; i < 8; i++) {
+                    float a = i * 45;
+                    c.drawLine(Draw.px(cx, s * 0.12f, a), Draw.py(cy, s * 0.12f, a), Draw.px(cx, s * (i % 2 == 0 ? 0.4f : 0.3f), a),
+                            Draw.py(cy, s * (i % 2 == 0 ? 0.4f : 0.3f), a), Draw.stroke(w, s * 0.08f));
+                }
+                c.drawCircle(cx, cy, s * 0.1f, Draw.fill(w));
+                break;
+            }
+            case "chemical":
+            case "nuclear": {
+                c.drawCircle(cx, cy, s * 0.08f, Draw.fill(w));
+                for (int i = 0; i < 3; i++) {
+                    Draw.tmp.set(cx - s * 0.36f, cy - s * 0.36f, cx + s * 0.36f, cy + s * 0.36f);
+                    c.drawArc(Draw.tmp, -90 + i * 120 - 30, 60, true, Draw.fill(w));
+                }
+                c.drawCircle(cx, cy, s * 0.13f, Draw.fill(0xFFE0302A));
+                c.drawCircle(cx, cy, s * 0.07f, Draw.fill(w));
+                break;
+            }
+            case "urban_fights": {
+                c.drawLine(cx - s * 0.3f, cy - s * 0.3f, cx + s * 0.3f, cy + s * 0.3f, Draw.stroke(w, s * 0.1f));
+                c.drawLine(cx + s * 0.3f, cy - s * 0.3f, cx - s * 0.3f, cy + s * 0.3f, Draw.stroke(w, s * 0.1f));
+                break;
+            }
+            default: {
+                // rocket, tilted
+                c.save();
+                c.rotate(45, cx, cy);
+                p.moveTo(cx, cy - s * 0.42f);
+                p.quadTo(cx + s * 0.15f, cy - s * 0.2f, cx + s * 0.12f, cy + s * 0.18f);
+                p.lineTo(cx + s * 0.25f, cy + s * 0.34f);
+                p.lineTo(cx + s * 0.1f, cy + s * 0.3f);
+                p.lineTo(cx, cy + s * 0.38f);
+                p.lineTo(cx - s * 0.1f, cy + s * 0.3f);
+                p.lineTo(cx - s * 0.25f, cy + s * 0.34f);
+                p.lineTo(cx - s * 0.12f, cy + s * 0.18f);
+                p.quadTo(cx - s * 0.15f, cy - s * 0.2f, cx, cy - s * 0.42f);
+                p.close();
+                c.drawPath(p, Draw.fill(w));
+                c.restore();
+            }
+        }
+    }
+
+    /** Warm light rising before the next alarm, like a wake-up lamp. */
+    private void updateSunrise() {
+        float lvl = 0;
+        if (!preview && Prefs.bool(getContext(), Prefs.SUNRISE, true)) {
+            android.app.AlarmManager am = (android.app.AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+            android.app.AlarmManager.AlarmClockInfo n = am != null ? am.getNextAlarmClock() : null;
+            if (n != null) {
+                long left = n.getTriggerTime() - System.currentTimeMillis();
+                long span = Prefs.integer(getContext(), Prefs.SUNRISE_MIN, 20) * 60_000L;
+                if (left > 0 && left <= span) lvl = 1f - left / (float) span;
+            }
+        }
+        if (Math.abs(lvl - sunrise) > 0.001f || (lvl == 0 && sunrise != 0)) {
+            sunrise = lvl;
+            if (host != null) host.onSunrise(lvl);
+        }
+    }
+
+    private void drawSunrise(Canvas c, float w, float h) {
+        float k = sunrise;
+        int warm = Palette.mix(0xFF5A0F05, 0xFFFFB36B, k);
+        Paint f = Draw.fill(warm);
+        f.setShader(new android.graphics.RadialGradient(w / 2, h * 1.05f, Math.max(w, h) * (0.5f + 0.6f * k),
+                Palette.alpha(warm, 0.35f + 0.5f * k), warm & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, f);
+        f.setShader(null);
+    }
+
+    private final RectF bannerRect = new RectF();
+    private final RectF bReply = new RectF(), bClose = new RectF();
+    static final long BANNER_MS = 6500;
+
+    private long bannerDur() {
+        long base = Prefs.integer(getContext(), Prefs.BANNER_SECONDS, 6) * 1000L;
+        return hub.banner != null && hub.banner.reply != null ? Math.max(base, 9000) : base;
+    }
+
+    private float bannerProgress() {
+        if (preview || hub.banner == null || hub.bannerAt == 0 || !Prefs.bool(getContext(), Prefs.BANNERS, true)) return 0;
+        long t = env.uptime - hub.bannerAt;
+        long dur = bannerDur();
+        if (t < 0 || t > dur) return 0;
+        float in = Math.min(1, t / 320f), out = Math.min(1, (dur - t) / 320f);
+        float v = Math.min(in, out);
+        return 1 - (1 - v) * (1 - v) * (1 - v);
+    }
+
+    /** Own notification card, styled like the faces. */
+    private void drawBanner(Canvas c, float w, float h) {
+        float k = bannerProgress();
+        if (k <= 0) { bannerRect.setEmpty(); return; }
+        Hub.NotifItem it = hub.banner;
+        Palette p = env.p;
+        float dp = env.dp;
+        float bw = Math.min(w - 32 * dp, 640 * dp), bh = 84 * dp;
+        float top = 14 * dp - (1 - k) * (bh + 30 * dp);
+        bannerRect.set(w / 2 - bw / 2, top, w / 2 + bw / 2, top + bh);
+        int bg = p.night ? 0xF0120808 : 0xF01C1C24;
+        c.drawRoundRect(bannerRect, 28 * dp, 28 * dp, Draw.fill(Palette.alpha(bg, k)));
+        c.drawRoundRect(bannerRect, 28 * dp, 28 * dp, Draw.stroke(Palette.alpha(p.fgFaint, k), 1 * dp));
+        float ic = 44 * dp, x = bannerRect.left + 18 * dp, cy = bannerRect.centerY();
+        if (it.page != null && it.icon instanceof android.graphics.drawable.BitmapDrawable) {
+            Photos.drawCover(c, ((android.graphics.drawable.BitmapDrawable) it.icon).getBitmap(),
+                    new RectF(x, cy - ic / 2, x + ic, cy + ic / 2), ic * 0.22f, k, 1f, 0, 0);
+        } else if (it.icon != null) {
+            it.icon.setBounds((int) x, (int) (cy - ic / 2), (int) (x + ic), (int) (cy + ic / 2));
+            it.icon.setAlpha(Math.round(255 * k * (p.night ? 0.5f : 1f)));
+            it.icon.draw(c);
+            it.icon.setAlpha(255);
+        }
+        float tx = x + ic + 14 * dp, tw = bannerRect.right - tx - 18 * dp;
+        // reply and close buttons
+        float bs = 40 * dp;
+        bClose.set(bannerRect.right - 14 * dp - bs, cy - bs / 2, bannerRect.right - 14 * dp, cy + bs / 2);
+        c.drawCircle(bClose.centerX(), bClose.centerY(), bs / 2, Draw.fill(Palette.alpha(p.fg, 0.1f * k)));
+        float xx = bs * 0.18f;
+        c.drawLine(bClose.centerX() - xx, bClose.centerY() - xx, bClose.centerX() + xx, bClose.centerY() + xx, Draw.stroke(Palette.alpha(p.fg, k), 2 * dp));
+        c.drawLine(bClose.centerX() + xx, bClose.centerY() - xx, bClose.centerX() - xx, bClose.centerY() + xx, Draw.stroke(Palette.alpha(p.fg, k), 2 * dp));
+        tw -= bs + 10 * dp;
+        bReply.setEmpty();
+        if (it.reply != null && host != null) {
+            android.text.TextPaint rp = Draw.text(Fonts.get(getContext(), Fonts.TEXT_BOLD), 13 * dp, Palette.alpha(0xFF14111F, k));
+            String rs = getContext().getString(R.string.reply);
+            float rw = rp.measureText(rs) + 28 * dp;
+            bReply.set(bClose.left - 10 * dp - rw, cy - bs / 2, bClose.left - 10 * dp, cy + bs / 2);
+            c.drawRoundRect(bReply, bs / 2, bs / 2, Draw.fill(Palette.alpha(p.a1, k)));
+            rp.setTextAlign(Paint.Align.CENTER);
+            c.drawText(rs, bReply.centerX(), bReply.centerY() + 4.5f * dp, rp);
+            tw -= rw + 10 * dp;
+        }
+        boolean priv = Prefs.bool(getContext(), Prefs.NOTIF_PRIVATE, false);
+        android.text.TextPaint a = Draw.text(Fonts.get(getContext(), Fonts.TEXT_MEDIUM), 12 * dp, Palette.alpha(p.a1, k));
+        String head = (it.app == null ? "" : it.app) + (it.page != null ? "" : " · "
+                + android.text.format.DateFormat.getTimeFormat(getContext()).format(new java.util.Date(it.when)));
+        c.drawText(Draw.ellipsize(a, head, tw), tx, cy - 14 * dp, a);
+        a = Draw.text(Fonts.get(getContext(), Fonts.TEXT_BOLD), 15 * dp, Palette.alpha(p.fg, k));
+        c.drawText(Draw.ellipsize(a, priv ? it.app : it.title, tw), tx, cy + 4 * dp, a);
+        a = Draw.text(Fonts.get(getContext(), Fonts.TEXT), 13.5f * dp, Palette.alpha(p.fgDim, k));
+        c.drawText(Draw.ellipsize(a, priv ? getContext().getString(R.string.hidden_content) : it.text, tw), tx, cy + 22 * dp, a);
+    }
+
+    private String currentLabel() {
+        String id = pages.get(page);
+        Context c = getContext();
+        if (PAGE_CLOCK.equals(id)) return c.getString(clocks.get(clockIdx).name) + "  " + (clockIdx + 1) + "/" + clocks.size();
+        if (PAGE_MUSIC.equals(id)) return c.getString(music.get(musicIdx).name);
+        if (PAGE_PHOTOS.equals(id)) return c.getString(photos.get(photoIdx).name);
+        if (PAGE_DELIVERY.equals(id)) return c.getString(delivery.get(deliveryIdx).name);
+        if (PAGE_UA.equals(id)) return c.getString(uaFaces.get(uaIdx).name);
+        if (PAGE_TIMER.equals(id)) return c.getString(timers.get(timerIdx).name);
+        if (PAGE_WEATHER.equals(id)) return c.getString(weatherFaces.get(weatherIdx).name);
+        return c.getString(left.get(leftIdx).name) + "  ·  " + c.getString(right.get(rightIdx).name);
+    }
+
+    private RectF scaledContent() {
+        float k = Prefs.integer(getContext(), Prefs.SCALE, 100) / 100f;
+        if (Math.abs(k - 1) < 0.01f) return content;
+        float dw = content.width() * (1 - k) / 2, dh = content.height() * (1 - k) / 2;
+        scaled.set(content.left + dw, content.top + dh, content.right - dw, content.bottom - dh);
+        return scaled;
+    }
+
+    private void drawBackground(Canvas c, float w, float h) {
+        String bg = Prefs.str(getContext(), Prefs.BACKGROUND, "black");
+        String id = pages.get(page);
+        if (PAGE_PHOTOS.equals(id) || PAGE_MUSIC.equals(id) || "black".equals(bg)) return;
+        Palette p = env.p;
+        if ("photo".equals(bg)) {
+            android.graphics.Bitmap b = Photos.get(getContext()).current(env);
+            if (b != null) {
+                Photos.drawCover(c, b, new RectF(0, 0, w, h), 0, p.night ? 0.12f : 0.32f, 1.05f, 0, 0);
+                return;
+            }
+        }
+        Paint f = Draw.fill(0xFF000000);
+        int[] cols = {p.a1, p.a2, p.a3};
+        float[][] pos = {{0.15f, 0.2f}, {0.85f, 0.85f}, {0.7f, 0.1f}};
+        float a = p.night ? 0.06f : 0.16f;
+        for (int i = 0; i < 3; i++) {
+            float x = w * pos[i][0], y = h * pos[i][1], r = Math.max(w, h) * 0.55f;
+            f.setShader(new android.graphics.RadialGradient(x, y, r, Palette.alpha(cols[i], a), cols[i] & 0x00FFFFFF,
+                    android.graphics.Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, r, f);
+        }
+        f.setShader(null);
+    }
+
+    /** Switches the clock face every N minutes when enabled. */
+    private void cycle() {
+        int every = Prefs.integer(getContext(), Prefs.CYCLE, 0);
+        if (every <= 0 || clocks.size() < 2 || preview || axis != 0 || anim != null) return;
+        int m = env.hour() * 60 + env.minute();
+        int slot = m / every;
+        if (lastCycle == -1) { lastCycle = slot; return; }
+        if (slot != lastCycle) {
+            lastCycle = slot;
+            if (PAGE_CLOCK.equals(pages.get(page))) {
+                clockIdx = (clockIdx + 1) % clocks.size();
+                updateVisible();
+            }
+        }
+    }
+
+    /** Black screen without redraws (pocket or timeout); the system then turns the display off. */
+    void setSleeping(boolean s) {
+        if (sleeping == s) return;
+        sleeping = s;
+        invalidate();
+    }
+
+    void setForceNight(boolean f) {
+        forceNight = f;
+        updateNight();
+    }
+
+    // ------------------------------------------------------------------ ticking
+
+    private void schedule() {
+        handler.removeCallbacks(tick);
+        if (!running) return;
+        if (anim != null || axis != 0) return; // animation drives frames
+        long t = Face.TICK_MINUTE;
+        for (Face f : visibleFaces) t = Math.min(t, f.tick(env));
+        if (overlayAnim != null) t = Face.TICK_FRAME;
+        if (hub.ua.alert && !preview) t = Math.min(t, 1000);
+        if (sunrise > 0) t = Math.min(t, 10_000);
+        if (hub.bannerAt != 0) {
+            long bt = env.uptime - hub.bannerAt;
+            long bd = bannerDur();
+            if (bt >= 0 && bt < 360 || (bt > bd - 360 && bt < bd + 50)) t = Face.TICK_FRAME;
+            else if (bt >= 0 && bt < bd) t = Math.min(t, bd - 340 - bt);
+        }
+        if (t < 250) {
+            postInvalidateOnAnimation(); // in step with the display refresh, no judder
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long delay;
+        if (t >= 1000) delay = t - (now % t) + 8;
+        else delay = t;
+        handler.postDelayed(tick, delay);
+    }
+
+    private void updateVisible() {
+        Set<Face> now = new HashSet<>();
+        if (!pages.isEmpty()) {
+            String id = pages.get(clamp(page, pages.size()));
+            if (PAGE_WIDGETS.equals(id)) {
+                now.add(left.get(clamp(leftIdx, left.size())));
+                now.add(right.get(clamp(rightIdx, right.size())));
+            } else if (PAGE_MUSIC.equals(id)) {
+                now.add(music.get(clamp(musicIdx, music.size())));
+            } else if (PAGE_PHOTOS.equals(id)) {
+                now.add(photos.get(clamp(photoIdx, photos.size())));
+            } else if (PAGE_DELIVERY.equals(id)) {
+                now.add(delivery.get(clamp(deliveryIdx, delivery.size())));
+            } else if (PAGE_UA.equals(id)) {
+                now.add(uaFaces.get(clamp(uaIdx, uaFaces.size())));
+            } else if (PAGE_TIMER.equals(id)) {
+                now.add(timers.get(clamp(timerIdx, timers.size())));
+            } else if (PAGE_WEATHER.equals(id)) {
+                now.add(weatherFaces.get(clamp(weatherIdx, weatherFaces.size())));
+            } else {
+                now.add(clocks.get(clamp(clockIdx, clocks.size())));
+            }
+        }
+        if (!running) {
+            visibleFaces.clear();
+            visibleFaces.addAll(now);
+            return;
+        }
+        for (Face f : visibleFaces) if (!now.contains(f)) f.visible(env, false);
+        for (Face f : now) if (!visibleFaces.contains(f)) f.visible(env, true);
+        visibleFaces.clear();
+        visibleFaces.addAll(now);
+    }
+
+    // ------------------------------------------------------------------ touch
+
+    @Override public boolean onTouchEvent(MotionEvent raw) {
+        MotionEvent e = raw;
+        if (vRot != 0) {
+            e = MotionEvent.obtain(raw);
+            e.transform(vmInv);
+        }
+        try {
+            return touch(e);
+        } finally {
+            if (e != raw) e.recycle();
+        }
+    }
+
+    private boolean touch(MotionEvent e) {
+        gestures.onTouchEvent(e);
+        if (velocity == null) velocity = VelocityTracker.obtain();
+        velocity.addMovement(e);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (anim != null) anim.end();
+                downX = e.getX();
+                downY = e.getY();
+                axis = 0;
+                vTarget = 0;
+                getParent().requestDisallowInterceptTouchEvent(true);
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                float dx = e.getX() - downX, dy = e.getY() - downY;
+                if (axis == 0) {
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                        axis = pages.size() > 1 ? 1 : 0;
+                    } else if (Math.abs(dy) > slop) {
+                        axis = 2;
+                        vTarget = 0;
+                        if (PAGE_WIDGETS.equals(pages.get(page))) {
+                            vTarget = leftRect.contains(downX, downY) ? 1 : 2;
+                            if (!leftRect.contains(downX, downY) && !rightRect.contains(downX, downY)) {
+                                vTarget = content.width() >= content.height()
+                                        ? (downX < vw() / 2f ? 1 : 2) : (downY < vh() / 2f ? 1 : 2);
+                            }
+                        }
+                    }
+                }
+                if (axis == 1) { dragX = dx; dragY = 0; invalidate(); }
+                if (axis == 2 && stackSize() > 1) { dragY = dy; dragX = 0; invalidate(); }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                velocity.computeCurrentVelocity(1000);
+                float vx = velocity.getXVelocity(), vy = velocity.getYVelocity();
+                velocity.recycle();
+                velocity = null;
+                if (axis == 1) settleHorizontal(vx);
+                else if (axis == 2 && stackSize() > 1) settleVertical(vy);
+                else { axis = 0; dragX = dragY = 0; invalidate(); }
+                return true;
+            }
+        }
+        return true;
+    }
+
+    private int stackSize() {
+        String id = pages.get(page);
+        if (PAGE_MUSIC.equals(id)) return music.size();
+        if (PAGE_PHOTOS.equals(id)) return photos.size();
+        if (PAGE_DELIVERY.equals(id)) return delivery.size();
+        if (PAGE_UA.equals(id)) return uaFaces.size();
+        if (PAGE_TIMER.equals(id)) return timers.size();
+        if (PAGE_WEATHER.equals(id)) return weatherFaces.size();
+        if (PAGE_WIDGETS.equals(id)) return vTarget == 1 ? left.size() : right.size();
+        return clocks.size();
+    }
+
+    private void settleHorizontal(float vx) {
+        float w = vw();
+        int dir = 0;
+        if (dragX < -w * 0.22f || vx < -1200) dir = 1;
+        else if (dragX > w * 0.22f || vx > 1200) dir = -1;
+        final int d = dir;
+        animateTo(dragX, d == 0 ? 0 : -d * w, true, () -> {
+            if (d != 0) {
+                int n = pages.size();
+                page = (page + d + n) % n;
+                save();
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            }
+        });
+    }
+
+    private void settleVertical(float vy) {
+        float h = (vTarget == 0 ? content.height() : (vTarget == 1 ? leftRect.height() : rightRect.height())) + content.top;
+        int dir = 0;
+        if (dragY < -h * 0.18f || vy < -1100) dir = 1;
+        else if (dragY > h * 0.18f || vy > 1100) dir = -1;
+        final int d = dir;
+        animateTo(dragY, d == 0 ? 0 : -d * h, false, () -> {
+            if (d != 0) {
+                String id = pages.get(page);
+                if (PAGE_MUSIC.equals(id)) musicIdx = (musicIdx + d + music.size()) % music.size();
+                else if (PAGE_PHOTOS.equals(id)) photoIdx = (photoIdx + d + photos.size()) % photos.size();
+                else if (PAGE_DELIVERY.equals(id)) deliveryIdx = (deliveryIdx + d + delivery.size()) % delivery.size();
+                else if (PAGE_UA.equals(id)) uaIdx = (uaIdx + d + uaFaces.size()) % uaFaces.size();
+                else if (PAGE_TIMER.equals(id)) timerIdx = (timerIdx + d + timers.size()) % timers.size();
+                else if (PAGE_WEATHER.equals(id)) weatherIdx = (weatherIdx + d + weatherFaces.size()) % weatherFaces.size();
+                else if (PAGE_WIDGETS.equals(id)) {
+                    if (vTarget == 1) leftIdx = (leftIdx + d + left.size()) % left.size();
+                    else rightIdx = (rightIdx + d + right.size()) % right.size();
+                } else clockIdx = (clockIdx + d + clocks.size()) % clocks.size();
+                save();
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                showOverlay(true);
+            }
+        });
+    }
+
+    private void animateTo(float from, float to, final boolean horizontal, final Runnable end) {
+        if (anim != null) anim.cancel();
+        anim = ValueAnimator.ofFloat(from, to);
+        anim.setDuration(Math.max(160, Math.min(420, (long) (Math.abs(to - from) / Math.max(1, vw()) * 520))));
+        anim.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+        anim.addUpdateListener(a -> {
+            float v = (float) a.getAnimatedValue();
+            if (horizontal) dragX = v; else dragY = v;
+            invalidate();
+        });
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean done;
+            @Override public void onAnimationEnd(android.animation.Animator a) { finish(); }
+            @Override public void onAnimationCancel(android.animation.Animator a) { finish(); }
+            void finish() {
+                if (done) return;
+                done = true;
+                end.run();
+                dragX = dragY = 0;
+                axis = 0;
+                vTarget = 0;
+                anim = null;
+                updateVisible();
+                invalidate();
+            }
+        });
+        anim.start();
+    }
+
+    private void jumpTo(int target) {
+        axis = 1;
+        final int t = target;
+        float w = vw();
+        jumpTarget = t;
+        animateTo(0, -w, true, () -> { page = t; jumpTarget = -1; save(); });
+    }
+
+    private void onTap(float x, float y) {
+        if (!bannerRect.isEmpty() && bannerRect.contains(x, y) && hub.banner != null) {
+            Hub.NotifItem it = hub.banner;
+            RectF cl = new RectF(bClose); cl.inset(-8 * env.dp, -8 * env.dp);
+            if (it.page != null) {
+                if (!cl.contains(x, y)) {
+                    int pi = pages.indexOf(it.page);
+                    if (pi >= 0 && pi != page) jumpTo(pi);
+                }
+            } else if (cl.contains(x, y)) {
+                NoctaListener.dismiss(it.key);
+            } else if (!bReply.isEmpty() && bReply.contains(x, y) && host != null) {
+                host.reply(it);
+            } else {
+                try {
+                    if (it.open != null) it.open.send();
+                } catch (Exception ignored) {}
+            }
+            hub.bannerAt = 0;
+            invalidate();
+            return;
+        }
+        if (overlay > 0.5f && !gearRect.isEmpty() && host != null) {
+            RectF g = new RectF(gearRect);
+            g.inset(-12 * env.dp, -12 * env.dp);
+            if (g.contains(x, y)) { host.openSettings(); return; }
+        }
+        // faces get taps first (music controls, mini player)
+        for (Face f : visibleFaces) {
+            RectF r = content;
+            if (PAGE_WIDGETS.equals(pages.get(page))) r = leftRect.contains(x, y) ? leftRect : rightRect;
+            if (f.tap(x, y, r, env)) { invalidate(); showOverlay(true); return; }
+        }
+        showOverlay(overlay < 0.5f);
+    }
+
+    private final Runnable hideOverlay = () -> showOverlay(false);
+
+    void showOverlay(boolean show) {
+        handler.removeCallbacks(hideOverlay);
+        float target = show ? 1 : 0;
+        if (overlayAnim != null) overlayAnim.cancel();
+        overlayAnim = ValueAnimator.ofFloat(overlay, target);
+        overlayAnim.setDuration(show ? 180 : 420);
+        overlayAnim.setInterpolator(new DecelerateInterpolator());
+        overlayAnim.addUpdateListener(a -> { overlay = (float) a.getAnimatedValue(); invalidate(); });
+        overlayAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) { overlayAnim = null; invalidate(); }
+        });
+        overlayAnim.start();
+        if (show) handler.postDelayed(hideOverlay, Prefs.integer(getContext(), Prefs.OVERLAY_SECONDS, 4) * 1000L + 500);
+    }
+}

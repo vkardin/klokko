@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Klokko (old)</string>
+    <string name="title">Klokko has moved</string>
+    <string name="text">Install the new Klokko and open it: it will pick up your settings from here by itself. After that this old version can be removed.</string>
+    <string name="open">Open the new Klokko</string>
+    <string name="remove">Remove this old version</string>
+</resources>
