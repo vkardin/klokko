@@ -182,9 +182,11 @@ public class StandbyRoot extends View {
         this.preview = preview;
         env = new Env(c);
         env.preview = false;
+        Prefs.upgrade(c);
         hub = Hub.get(c);
         env.hub = hub;
         for (Face f : Clocks.all()) clockFaces.put(f.id, f);
+        for (Face f : Custom.all()) clockFaces.put(f.id, f);
         for (Face f : Widgets.all()) widgetFaces.put(f.id, f);
         for (Face f : Music.all()) musicFaces.put(f.id, f);
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
@@ -204,6 +206,11 @@ public class StandbyRoot extends View {
 
             @Override public void onLongPress(MotionEvent e) {
                 if (axis != 0 || host == null) return;
+                if (PAGE_WIDGETS.equals(pages.get(clamp(page, pages.size()))) && urgentProgress() <= 0) {
+                    // long press on the widgets page opens the layout editor right there
+                    startEditing();
+                    return;
+                }
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 host.openSettings();
             }
@@ -243,6 +250,10 @@ public class StandbyRoot extends View {
         pages.addAll(allPages);
         filterPages();
         fill(clocks, clockFaces, Prefs.list(c, Prefs.CLOCKS, String.join(",", clockFaces.keySet())));
+        List<String> mine = Custom.ids(c);
+        for (int i = clocks.size() - 1; i >= 0; i--) {
+            if (clocks.get(i) instanceof Custom.MyFace && !mine.contains(clocks.get(i).id)) clocks.remove(i);
+        }
         fill(music, musicFaces, Prefs.list(c, Prefs.MUSIC, String.join(",", musicFaces.keySet())));
         fill(left, widgetFaces, Prefs.list(c, Prefs.LEFT, Prefs.DEFAULT_LEFT));
         fill(right, widgetFaces, Prefs.list(c, Prefs.RIGHT, Prefs.DEFAULT_RIGHT));
@@ -258,6 +269,10 @@ public class StandbyRoot extends View {
         uaIdx = indexOf(uaFaces, Prefs.str(c, Prefs.UA_CURRENT, "ua_overview"));
         timerIdx = indexOf(timers, Prefs.str(c, Prefs.TIMER_CURRENT, "timer"));
         weatherIdx = indexOf(weatherFaces, Prefs.str(c, Prefs.WEATHER_CURRENT, "wx_full"));
+        if (!editing()) {
+            tiles.clear();
+            tiles.addAll(Tiles.parse(Prefs.str(c, Prefs.WIDGET_LAYOUT, ""), widgetFaces));
+        }
         leftIdx = clamp(Prefs.integer(c, Prefs.LEFT_IDX, 0), left.size());
         rightIdx = clamp(Prefs.integer(c, Prefs.RIGHT_IDX, 0), right.size());
         env.reload(night);
@@ -354,6 +369,7 @@ public class StandbyRoot extends View {
     }
 
     void pause() {
+        if (editing()) editor.finish(false);
         if (!running) return;
         running = false;
         handler.removeCallbacksAndMessages(null);
@@ -414,7 +430,7 @@ public class StandbyRoot extends View {
             int di = pages.indexOf(PAGE_DELIVERY);
             if (!StandbyRoot.this.preview && Prefs.bool(getContext(), Prefs.AUTO_DELIVERY, false)) {
                 if (di >= 0 && di != page && axis == 0 && anim == null) jumpTo(di);
-            } else if (!StandbyRoot.this.hub.deliveries.isEmpty() && (di < 0 || di != page)) {
+            } else if (!StandbyRoot.this.hub.deliveries.isEmpty() && (di < 0 || di != page) && !LiveCard.enabled(StandbyRoot.this.env)) {
                 Hub.Delivery d = StandbyRoot.this.hub.deliveries.get(0);
                 String eta = d.eta();
                 info(d.app, d.title + (eta != null ? " · " + eta : ""), d.text, d.icon, PAGE_DELIVERY);
@@ -546,11 +562,15 @@ public class StandbyRoot extends View {
         c.concat(vm);
         float w = vw(), h = vh();
         env.viewW = w;
+        env.viewH = h;
         float padX = w * (w > h ? 0.025f : 0.04f), padY = h * (w > h ? 0.045f : 0.03f);
         // symmetric margins so faces stay centred, plus the cutout on its own side
         float sx = Math.max(safeL, safeR), sy = Math.max(safeT, safeB);
         if (vRot != 0) { float t = sx; sx = sy; sy = t; }   // the cutout turns with the picture
         content.set(padX + sx, padY + sy, w - padX - sx, h - padY - sy);
+        liveBottom = content.bottom;
+        boolean liveShow = liveOnPage();
+        content.bottom -= live.reserve(env, h, liveShow);
         drawBackground(c, w, h);
         if (sunrise > 0) drawSunrise(c, w, h);
         c.save();
@@ -567,6 +587,10 @@ public class StandbyRoot extends View {
         } else {
             drawPage(c, page, 0, true);
         }
+        if (!preview) {
+            liveArea.set(content.left, content.top, content.right, liveBottom);
+            live.draw(c, w, h, liveArea, liveBottom, liveShow, env);
+        }
         drawStrip(c, w, h);
         c.restore();
         if (overlay > 0.01f) drawOverlay(c, w, h);
@@ -580,6 +604,60 @@ public class StandbyRoot extends View {
         drawUrgent(c, w, h);
         c.restore();
         schedule();
+    }
+
+    // free layout of the widgets page and its editor
+    private final List<Tiles.Tile> tiles = new ArrayList<>();
+    private Tiles editor;
+    private final RectF tileRect = new RectF();
+
+    boolean editing() { return editor != null && editor.on; }
+
+    private Tiles editor() {
+        if (editor == null) {
+            List<String> order = new ArrayList<>(widgetFaces.keySet());
+            editor = new Tiles(this, env, widgetFaces, order, (list, classic) -> {
+                tiles.clear();
+                tiles.addAll(list);
+                if (!preview) Prefs.get(getContext()).edit().putString(Prefs.WIDGET_LAYOUT, Tiles.format(list)).apply();
+                updateVisible();
+                showOverlay(true);
+            });
+        }
+        return editor;
+    }
+
+    private void startEditing() {
+        if (preview || editing()) return;
+        List<Tiles.Tile> from = new ArrayList<>(tiles);
+        if (from.isEmpty()) {
+            // start from what the two halves show now
+            from.add(new Tiles.Tile(left.get(clamp(leftIdx, left.size())).id, 0, 0, 3, 4));
+            Face r = right.get(clamp(rightIdx, right.size()));
+            if (!r.id.equals(from.get(0).id)) from.add(new Tiles.Tile(r.id, 3, 0, 3, 4));
+        }
+        axis = 0;
+        dragX = dragY = 0;
+        showOverlay(false);
+        editor().start(from);
+        updateVisible();
+    }
+
+    /** Back while editing leaves the editor and keeps the layout. */
+    boolean leaveEditor() {
+        if (!editing()) return false;
+        editor.finish(false);
+        return true;
+    }
+
+    private final LiveCard live = new LiveCard();
+    private final RectF liveArea = new RectF();
+    private float liveBottom;     // where the page content ends without the live card
+
+    /** The live card shows on every page but the delivery page, which shows the order itself. */
+    private boolean liveOnPage() {
+        if (preview || pages.isEmpty() || editing()) return false;
+        return !PAGE_DELIVERY.equals(pages.get(clamp(page, pages.size())));
     }
 
     private void drawPage(Canvas c, int idx, float dx, boolean main) {
@@ -600,6 +678,20 @@ public class StandbyRoot extends View {
     }
 
     private void drawWidgets(Canvas c, boolean main) {
+        if (editing() && main) {
+            editor.draw(c, content, vw(), vh());
+            return;
+        }
+        if (!tiles.isEmpty()) {
+            float gap = Tiles.gap(content, env);
+            for (Tiles.Tile t : tiles) {
+                Face f = widgetFaces.get(t.id);
+                if (f == null) continue;
+                Tiles.rect(t, content, gap, tileRect);
+                f.draw(c, new RectF(tileRect), env);
+            }
+            return;
+        }
         float gap = Math.min(content.width(), content.height()) * 0.04f;
         if (content.width() >= content.height()) {
             float half = (content.width() - gap) / 2;
@@ -1075,7 +1167,7 @@ public class StandbyRoot extends View {
     private void drawStrip(Canvas c, float w, float h) {
         stripItems.clear();
         stripHits.clear();
-        if (!stripOn() || hub.notifs.isEmpty()) {
+        if (!stripOn() || hub.notifs.isEmpty() || editing()) {
             stripSeen.clear();
             return;
         }
@@ -1100,7 +1192,7 @@ public class StandbyRoot extends View {
             mw = mt.measureText(ms);
         }
         float total = n * s + (n - 1) * gap + (more > 0 ? gap * 0.8f + mw : 0);
-        float cy = Math.min(h - 13 * dp, content.bottom + (h - content.bottom) / 2);
+        float cy = Math.min(h - 13 * dp, liveBottom + (h - liveBottom) / 2);
         float x = w / 2 - total / 2;
         int tint = p.night ? p.fgDim : Palette.mix(p.fgDim, p.fg, 0.25f);
         for (int i = 0; i < n; i++) {
@@ -1161,13 +1253,14 @@ public class StandbyRoot extends View {
     private String currentLabel() {
         String id = pages.get(page);
         Context c = getContext();
-        if (PAGE_CLOCK.equals(id)) return c.getString(clocks.get(clockIdx).name) + "  " + (clockIdx + 1) + "/" + clocks.size();
+        if (PAGE_CLOCK.equals(id)) return clocks.get(clockIdx).label(c) + "  " + (clockIdx + 1) + "/" + clocks.size();
         if (PAGE_MUSIC.equals(id)) return c.getString(music.get(musicIdx).name);
         if (PAGE_PHOTOS.equals(id)) return c.getString(photos.get(photoIdx).name);
         if (PAGE_DELIVERY.equals(id)) return c.getString(delivery.get(deliveryIdx).name);
         if (PAGE_UA.equals(id)) return c.getString(uaFaces.get(uaIdx).name);
         if (PAGE_TIMER.equals(id)) return c.getString(timers.get(timerIdx).name);
         if (PAGE_WEATHER.equals(id)) return c.getString(weatherFaces.get(weatherIdx).name);
+        if (!tiles.isEmpty()) return c.getString(R.string.page_widgets);
         return c.getString(left.get(leftIdx).name) + "  ·  " + c.getString(right.get(rightIdx).name);
     }
 
@@ -1245,7 +1338,8 @@ public class StandbyRoot extends View {
         if (hub.call != null && !preview) t = Math.min(t, 1000);
         if (urgentProgress() > 0) t = Face.TICK_FRAME;
         if (sunrise > 0) t = Math.min(t, 10_000);
-        if (stripAnimating()) t = Face.TICK_FRAME;
+        if (stripAnimating() || live.animating(env)) t = Face.TICK_FRAME;
+        if (editing()) t = editor.busy() ? Face.TICK_FRAME : Math.min(t, 120);   // the outlines breathe a little
         if (hub.bannerAt != 0) {
             long bt = env.uptime - hub.bannerAt;
             long bd = bannerDur();
@@ -1267,7 +1361,14 @@ public class StandbyRoot extends View {
         Set<Face> now = new HashSet<>();
         if (!pages.isEmpty()) {
             String id = pages.get(clamp(page, pages.size()));
-            if (PAGE_WIDGETS.equals(id)) {
+            if (PAGE_WIDGETS.equals(id) && editing()) {
+                now.addAll(editor.visible());
+            } else if (PAGE_WIDGETS.equals(id) && !tiles.isEmpty()) {
+                for (Tiles.Tile t : tiles) {
+                    Face f = widgetFaces.get(t.id);
+                    if (f != null) now.add(f);
+                }
+            } else if (PAGE_WIDGETS.equals(id)) {
                 now.add(left.get(clamp(leftIdx, left.size())));
                 now.add(right.get(clamp(rightIdx, right.size())));
             } else if (PAGE_MUSIC.equals(id)) {
@@ -1318,6 +1419,11 @@ public class StandbyRoot extends View {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); }
             if (e.getActionMasked() == MotionEvent.ACTION_UP
                     && Math.abs(e.getX() - downX) < slop * 2 && Math.abs(e.getY() - downY) < slop * 2) tapUrgent(e.getX(), e.getY());
+            return true;
+        }
+        if (editing()) {
+            editor.touch(e, content, slop);
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) updateVisible();   // a widget may have been swapped or added
             return true;
         }
         gestures.onTouchEvent(e);
@@ -1376,7 +1482,7 @@ public class StandbyRoot extends View {
         if (PAGE_UA.equals(id)) return uaFaces.size();
         if (PAGE_TIMER.equals(id)) return timers.size();
         if (PAGE_WEATHER.equals(id)) return weatherFaces.size();
-        if (PAGE_WIDGETS.equals(id)) return vTarget == 1 ? left.size() : right.size();
+        if (PAGE_WIDGETS.equals(id)) return !tiles.isEmpty() ? 1 : vTarget == 1 ? left.size() : right.size();
         return clocks.size();
     }
 
@@ -1489,6 +1595,11 @@ public class StandbyRoot extends View {
             invalidate();
             return;
         }
+        if (!preview && live.tap(x, y, env)) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            invalidate();
+            return;
+        }
         if (tapStrip(x, y)) return;
         if (overlay > 0.5f && !gearRect.isEmpty() && host != null) {
             RectF g = new RectF(gearRect);
@@ -1496,10 +1607,23 @@ public class StandbyRoot extends View {
             if (g.contains(x, y)) { host.openSettings(); return; }
         }
         // faces get taps first (music controls, mini player)
-        for (Face f : visibleFaces) {
-            RectF r = content;
-            if (PAGE_WIDGETS.equals(pages.get(page))) r = leftRect.contains(x, y) ? leftRect : rightRect;
-            if (f.tap(x, y, r, env)) { invalidate(); showOverlay(true); return; }
+        if (PAGE_WIDGETS.equals(pages.get(page)) && !tiles.isEmpty()) {
+            float gap = Tiles.gap(content, env);
+            for (Tiles.Tile t : tiles) {
+                Face f = widgetFaces.get(t.id);
+                Tiles.rect(t, content, gap, tileRect);
+                if (f != null && tileRect.contains(x, y) && f.tap(x, y, new RectF(tileRect), env)) {
+                    invalidate();
+                    showOverlay(true);
+                    return;
+                }
+            }
+        } else {
+            for (Face f : visibleFaces) {
+                RectF r = content;
+                if (PAGE_WIDGETS.equals(pages.get(page))) r = leftRect.contains(x, y) ? leftRect : rightRect;
+                if (f.tap(x, y, r, env)) { invalidate(); showOverlay(true); return; }
+            }
         }
         showOverlay(overlay < 0.5f);
     }

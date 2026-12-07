@@ -70,6 +70,7 @@ final class Delivery {
     static int accent(Hub.Delivery d, Env e) {
         if (e.p.night) return e.p.a1;
         String p = d.pkg.toLowerCase();
+        if (d.kind == Hub.Delivery.NAVIGATION) return 0xFF5BD68A;
         if (p.contains("glovo")) return 0xFFFFC244;
         if (p.contains("bolt") || p.contains("mtakso")) return 0xFF34D186;
         if (p.contains("wolt")) return 0xFF39B6E8;
@@ -77,16 +78,43 @@ final class Delivery {
         return e.p.a1;
     }
 
-    /** Progress bar: real progress if the app gives it, otherwise an animated pulse. */
+    /**
+     * Progress bar: real progress if the app gives it, otherwise an animated pulse. Android 16 live
+     * updates add coloured segments (legs of a trip), points (stops) and a tracker icon (the car).
+     */
     static void bar(Canvas c, float x, float y, float w, float h, Hub.Delivery d, int color, Env e) {
-        Draw.tmp.set(x, y, x + w, y + h);
-        c.drawRoundRect(Draw.tmp, h / 2, h / 2, Draw.fill(Palette.alpha(color, 0.18f)));
-        if (d.max > 0 && d.progress >= 0) {
-            float f = Math.min(1, d.progress / (float) d.max);
+        boolean known = d.max > 0 && d.progress >= 0;
+        float f = known ? Math.max(0, Math.min(1, d.progress / (float) d.max)) : 0;
+        float fx = x + w * f;
+        if (d.segLen != null && known) {
+            int total = 0;
+            for (int l : d.segLen) total += l;
+            float gap = d.segLen.length > 1 ? Math.min(3 * e.dp, w * 0.01f) : 0;
+            float sx = x;
+            for (int i = 0; i < d.segLen.length; i++) {
+                float sw = w * d.segLen[i] / (float) Math.max(1, total);
+                float l = sx + (i > 0 ? gap / 2 : 0), r = sx + sw - (i < d.segLen.length - 1 ? gap / 2 : 0);
+                int sc = segColor(d.segColor[i], color, e);
+                if (r > l) {
+                    Draw.tmp.set(l, y, r, y + h);
+                    c.drawRoundRect(Draw.tmp, h / 2, h / 2, Draw.fill(Palette.alpha(sc, 0.22f)));
+                    if (fx > l) {
+                        c.save();
+                        c.clipRect(l, y - 1, Math.min(r, fx), y + h + 1);
+                        c.drawRoundRect(Draw.tmp, h / 2, h / 2, Draw.fill(sc));
+                        c.restore();
+                    }
+                }
+                sx += sw;
+            }
+        } else if (known) {
+            Draw.tmp.set(x, y, x + w, y + h);
+            c.drawRoundRect(Draw.tmp, h / 2, h / 2, Draw.fill(Palette.alpha(color, 0.18f)));
             Draw.tmp.set(x, y, x + Math.max(h, w * f), y + h);
             c.drawRoundRect(Draw.tmp, h / 2, h / 2, Draw.fill(color));
-            c.drawCircle(x + Math.max(h / 2, w * f - h / 2), y + h / 2, h * 1.1f, Draw.fill(color));
         } else {
+            Draw.tmp.set(x, y, x + w, y + h);
+            c.drawRoundRect(Draw.tmp, h / 2, h / 2, Draw.fill(Palette.alpha(color, 0.18f)));
             float t = (e.uptime % 2400) / 2400f;
             float seg = w * 0.28f;
             float sx = x + (w + seg) * t - seg;
@@ -95,7 +123,36 @@ final class Delivery {
             Draw.tmp.set(sx, y, sx + seg, y + h);
             c.drawRoundRect(Draw.tmp, h / 2, h / 2, Draw.fill(color));
             c.restore();
+            return;
         }
+        if (d.pointPos != null) {
+            for (int i = 0; i < d.pointPos.length; i++) {
+                float px = x + w * Math.max(0, Math.min(1, d.pointPos[i] / (float) d.max));
+                int pc = segColor(d.pointColor[i], color, e);
+                c.drawCircle(px, y + h / 2, h * 1.05f, Draw.fill(e.p.bg));
+                c.drawCircle(px, y + h / 2, h * 0.75f, Draw.fill(px <= fx ? pc : Palette.alpha(pc, 0.6f)));
+            }
+        }
+        float tx = Math.max(x + h / 2, fx - h / 2);
+        if (d.tracker != null) {
+            float ts = Math.max(h * 3.4f, 18 * e.dp);
+            c.drawCircle(tx, y + h / 2, ts * 0.62f, Draw.fill(e.p.bg));
+            d.tracker.setBounds(Math.round(tx - ts / 2), Math.round(y + h / 2 - ts / 2), Math.round(tx + ts / 2), Math.round(y + h / 2 + ts / 2));
+            d.tracker.setAlpha(e.p.night ? 150 : 255);
+            d.tracker.draw(c);
+            d.tracker.setAlpha(255);
+        } else {
+            c.drawCircle(tx, y + h / 2, h * 1.1f, Draw.fill(color));
+        }
+    }
+
+    /** The app's own segment colour, unless it is missing, too dark for the black screen or it is night. */
+    static int segColor(int c, int fallback, Env e) {
+        if (e.p.night || (c >>> 24) == 0) return fallback;
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(c, hsv);
+        if (hsv[2] < 0.35f) return fallback;
+        return c | 0xFF000000;
     }
 
     abstract static class DFace extends Face {

@@ -17,6 +17,9 @@ abstract class Face {
 
     abstract void draw(Canvas c, RectF r, Env e);
 
+    /** Name shown to people. */
+    String label(android.content.Context c) { return c.getString(name); }
+
     /** How often this face needs a redraw right now. */
     long tick(Env e) {
         if (e.seconds && e.smooth) return TICK_FRAME;

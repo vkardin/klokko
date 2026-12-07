@@ -48,6 +48,7 @@ final class FacePreview extends View {
         c.drawColor(0xFF000000);
         env.tick();
         env.viewW = getWidth();
+        env.viewH = getHeight();
         boolean prev = env.preview;
         env.preview = true;
         env.controls = false;

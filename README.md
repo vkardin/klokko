@@ -29,16 +29,17 @@ Swipe sideways to switch pages, up and down to change the style of the page.
 
 | Page | What it shows |
 | --- | --- |
-| Clock | 32 faces: analog, digital, flip, LED, in words, binary, moon, day progress and more |
-| Widgets | Two stacks out of 18 widgets: calendar, events, battery, weather, alarm, world clock, notifications, exchange rates, air quality, sun and moon |
+| Clock | 32 faces: analog, digital, flip, LED, in words, binary, moon, day progress and more, plus your own: pick the font, colour and layout |
+| Widgets | 18 widgets: calendar, events, battery, weather, alarm, world clock, notifications, exchange rates, air quality, sun and moon. Two flip-through halves, or any layout: long press to move and resize them right on the screen |
 | Weather | Three views: everything, big, and sky |
-| Music | Lyrics, vinyl, spectrum or glow, with big buttons, like, shuffle, repeat, seeking and the queue |
+| Music | Lyrics, the cover over the whole screen, the queue, vinyl, spectrum or glow, with big buttons, like, shuffle, repeat and seeking |
 | Ukraine | Air raid alerts for your region or district with a map, and the outage schedule for your group |
 | Photos | A photo frame with a clock, full screen, side by side or as instant film |
 | Timer | Timer and stopwatch |
-| Delivery | Order status and arrival time from Glovo, Bolt, Wolt, Uklon and others |
+| On the way | Orders, rides and routes: Glovo, Bolt, Wolt, Uklon, Google Maps, Waze and Android 16 live updates |
 
-Music and delivery show up only while something plays or an order is active.
+Music and On the way show up only while something plays or an order, ride or route is active. Meanwhile the live card
+with its progress sits at the bottom of every other page.
 
 ## More
 
@@ -100,7 +101,8 @@ The APK is written to `build/Klokko-<version>.apk`.
 | `StandbyActivity`, `NoctaDream` | Full-screen standby over the lock screen and the screen saver |
 | `ChargeWatcher`, `LaunchTile` | Auto start on the charger and the Quick Settings tile |
 | `NoctaListener` | Notifications, media sessions and delivery status |
-| `Clocks*.java`, `Widgets.java`, `WeatherFaces.java`, `Music.java` | Faces, widgets and page styles |
+| `Clocks*.java`, `Widgets.java`, `WeatherFaces.java`, `Music*.java` | Faces, widgets and page styles |
+| `Custom.java`, `Tiles.java`, `LiveCard.java` | Own clock faces, the free widget layout with its editor, and the live card |
 | `Ua*.java` | Alerts, the region map and outage schedules |
 | `SettingsActivity`, `Prefs.java` | Settings and their keys |
 | `bridge/` | A tiny app that hands settings over from the old package name; not published |

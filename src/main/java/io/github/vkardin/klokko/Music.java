@@ -23,6 +23,8 @@ final class Music {
     static List<Face> all() {
         List<Face> l = new ArrayList<>();
         l.add(new LyricsFace());
+        l.add(new MusicMore.Cover());
+        l.add(new MusicMore.Queue());
         l.add(new Vinyl());
         l.add(new Bars());
         l.add(new Glow());

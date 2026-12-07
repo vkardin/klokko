@@ -101,10 +101,32 @@ final class Prefs {
     static final String AUTO_DELIVERY = "auto_delivery";
     static final String DELIVERY_CURRENT = "delivery_current";             // dream keeps normal brightness during the day
 
+    static final String LIVE_CARD = "live_card";          // live delivery, ride and navigation card over every page
+    static final String LIVE_NAV = "live_nav";            // follow turn-by-turn navigation
+    static final String WIDGET_LAYOUT = "widget_layout";  // free layout: "id:x:y:w:h;..." on a 6x4 grid, "" = two stacks
+    static final String CUSTOM_FACES = "custom_faces";    // ids of own faces, csv; each spec under "face_<id>"
+    static final String UPGRADED = "upgraded_to";         // last version whose one-time setup ran
+
     static final String[] DEFAULT_PAGES = {"clock", "widgets", "weather", "ua", "music", "photos", "timer", "delivery"};
     static final String DEFAULT_LEFT = "clock,battery,alarm,sun,system,world";
     static final String DEFAULT_RIGHT = "outage,alert,calendar,weather,events,notifications,media,rates,air,day";
     static final String DEFAULT_WORLD = "Europe/London,America/New_York,Asia/Tokyo";
+
+    /** One-time changes for people coming from an older version: new styles join their lists. */
+    static void upgrade(Context c) {
+        SharedPreferences sp = get(c);
+        if (sp.getInt(UPGRADED, 0) >= 300) return;
+        SharedPreferences.Editor ed = sp.edit();
+        String music = sp.getString(MUSIC, null);
+        if (music != null && !music.isEmpty()) {
+            List<String> l = list(c, MUSIC, "");
+            int at = l.indexOf("lyrics") + 1;
+            if (!l.contains("cover")) l.add(Math.min(at, l.size()), "cover");
+            if (!l.contains("queue")) l.add(Math.min(at + 1, l.size()), "queue");
+            ed.putString(MUSIC, String.join(",", l));
+        }
+        ed.putInt(UPGRADED, 300).apply();
+    }
 
     static SharedPreferences get(Context c) {
         return c.getApplicationContext().getSharedPreferences(FILE, Context.MODE_PRIVATE);

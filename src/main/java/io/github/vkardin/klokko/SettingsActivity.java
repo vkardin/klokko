@@ -85,6 +85,7 @@ public class SettingsActivity extends Activity {
         }
         ChargeWatcher.sync(this);
         resumed = true;
+        Prefs.get(this).registerOnSharedPreferenceChangeListener(prefWatch);
         Updater.listen(updListener);
         Updater.resumeConfirm(this);
         if (installAfterPermission) {
@@ -99,6 +100,7 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefWatch);
         Updater.unlisten(updListener);
         super.onPause();
     }
@@ -193,7 +195,7 @@ public class SettingsActivity extends Activity {
         TextView arrow = ui.text("‹", 30, Fonts.TEXT, Ui.TEXT);
         arrow.setPadding(ui.px(6), 0, ui.px(14), ui.px(4));
         back.addView(arrow);
-        int title = 0;
+        int title = R.string.custom_faces;
         for (String[] c : CATS) if (c[0].equals(id)) title = getResources().getIdentifier(c[1], "string", getPackageName());
         back.addView(ui.text(getString(title), 24, Fonts.WIDE_BOLD, Ui.TEXT));
         back.setPadding(ui.px(4), ui.px(10), 0, ui.px(6));
@@ -202,7 +204,8 @@ public class SettingsActivity extends Activity {
         switch (id) {
             case "access": permissions(); break;
             case "start": autostart(); break;
-            case "clocks": clocks(); clockOptions(); break;
+            case "clocks": customSection(); clocks(); clockOptions(); break;
+            case "custom": customEditor(); break;
             case "look": pages(); look(); colors(); break;
             case "widgets": widgets(); worldSection(); break;
             case "music": musicSection(); photosSection(); break;
@@ -215,6 +218,13 @@ public class SettingsActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
+        if ("custom".equals(category)) {
+            category = "clocks";
+            editPreview = null;
+            build();
+            scroll.post(() -> scroll.scrollTo(0, 0));
+            return;
+        }
         if (category != null) {
             category = null;
             build();
@@ -637,7 +647,7 @@ public class SettingsActivity extends Activity {
         TextView hint = ui.text(getString(R.string.clocks_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
         hint.setPadding(ui.px(6), 0, ui.px(6), ui.px(12));
         list.addView(hint);
-        final List<String> enabled = Prefs.list(this, Prefs.CLOCKS, allIds(clockPreviews));
+        final List<String> enabled = Prefs.list(this, Prefs.CLOCKS, clockDefault());
         String current = Prefs.str(this, Prefs.CLOCK_CURRENT, "bold");
         GridLayout grid = new GridLayout(this);
         boolean wideScreen = getResources().getConfiguration().screenWidthDp > 600;
@@ -656,7 +666,7 @@ public class SettingsActivity extends Activity {
             Ui.ellipsize(name);
             cell.addView(name);
             fp.setOnClickListener(v -> {
-                List<String> en = Prefs.list(this, Prefs.CLOCKS, allIds(clockPreviews));
+                List<String> en = Prefs.list(this, Prefs.CLOCKS, clockDefault());
                 if (en.contains(f.id)) {
                     if (en.size() <= 1) {
                         Toast.makeText(this, R.string.keep_one, Toast.LENGTH_SHORT).show();
@@ -672,7 +682,7 @@ public class SettingsActivity extends Activity {
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             });
             fp.setOnLongClickListener(v -> {
-                List<String> en = Prefs.list(this, Prefs.CLOCKS, allIds(clockPreviews));
+                List<String> en = Prefs.list(this, Prefs.CLOCKS, clockDefault());
                 if (!en.contains(f.id)) { en = ordered(en, f.id); Prefs.putList(this, Prefs.CLOCKS, en); }
                 Prefs.get(this).edit().putString(Prefs.CLOCK_CURRENT, f.id)
                         .putInt(Prefs.PAGE_CURRENT, Math.max(0, Prefs.list(this, Prefs.PAGES, Prefs.join(Prefs.DEFAULT_PAGES)).indexOf("clock")))
@@ -691,11 +701,169 @@ public class SettingsActivity extends Activity {
         list.addView(grid);
     }
 
+    // ------------------------------------------------------------------ own faces
+
+    private String editId;
+    private FacePreview editPreview;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefWatch = (sp, key) -> {
+        if (editPreview != null) editPreview.invalidate();
+    };
+
+    /** Own faces: a live thumbnail of each, tap to change it, and a button to make a new one. */
+    private void customSection() {
+        list.addView(ui.header(getString(R.string.custom_faces)));
+        TextView hint = ui.text(getString(R.string.custom_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
+        hint.setPadding(ui.px(6), 0, ui.px(6), ui.px(12));
+        list.addView(hint);
+        List<String> ids = Custom.ids(this);
+        if (!ids.isEmpty()) {
+            GridLayout grid = new GridLayout(this);
+            grid.setColumnCount(getResources().getConfiguration().screenWidthDp > 600 ? 3 : 2);
+            List<String> en = Prefs.list(this, Prefs.CLOCKS, clockDefault());
+            String current = Prefs.str(this, Prefs.CLOCK_CURRENT, "bold");
+            for (Face f : Custom.all()) {
+                if (!ids.contains(f.id)) continue;
+                LinearLayout cell = ui.column();
+                FacePreview fp = new FacePreview(this, f, previewEnv, ui.accent);
+                fp.enabled = en.contains(f.id);
+                fp.current = f.id.equals(current);
+                cell.addView(fp);
+                TextView name = ui.text(f.label(this), 14, Fonts.TEXT_MEDIUM, Ui.TEXT);
+                name.setPadding(ui.px(4), ui.px(7), 0, 0);
+                cell.addView(name);
+                fp.setOnClickListener(v -> openCustom(f.id));
+                GridLayout.LayoutParams gp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED),
+                        GridLayout.spec(GridLayout.UNDEFINED, 1f));
+                gp.width = 0;
+                gp.setMargins(ui.px(5), ui.px(5), ui.px(5), ui.px(9));
+                grid.addView(cell, gp);
+            }
+            list.addView(grid);
+        }
+        if (ids.size() < Custom.MAX) {
+            TextView add = ui.button(getString(R.string.custom_new), ids.isEmpty(), v -> {
+                String id = Custom.create(this);
+                if (id != null) {
+                    Prefs.get(this).edit().putInt(Prefs.PAGE_CURRENT,
+                            Math.max(0, Prefs.list(this, Prefs.PAGES, Prefs.join(Prefs.DEFAULT_PAGES)).indexOf("clock"))).apply();
+                    openCustom(id);
+                }
+            });
+            LinearLayout.LayoutParams lp = ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(ui.px(5), ui.px(4), ui.px(5), ui.px(8));
+            list.addView(add, lp);
+        }
+    }
+
+    private void openCustom(String id) {
+        editId = id;
+        category = "custom";
+        build();
+        scroll.post(() -> scroll.scrollTo(0, 0));
+    }
+
+    /** One own face: big live preview, then font, colour, layout and the extras. */
+    private void customEditor() {
+        final String id = editId;
+        Custom.MyFace face = null;
+        for (Face f : Custom.all()) if (f.id.equals(id)) face = (Custom.MyFace) f;
+        if (face == null || !Custom.ids(this).contains(id)) {
+            category = "clocks";
+            list.post(this::build);
+            return;
+        }
+        final int number = face.number;
+        FacePreview fp = new FacePreview(this, face, previewEnv, ui.accent);
+        fp.enabled = true;
+        editPreview = fp;
+        LinearLayout.LayoutParams pl = ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pl.setMargins(0, ui.px(8), 0, ui.px(4));
+        list.addView(fp, pl);
+        TextView nm = ui.text(face.label(this), 13, Fonts.TEXT, Ui.TEXT_DIM);
+        nm.setGravity(Gravity.CENTER);
+        nm.setPadding(0, ui.px(6), 0, ui.px(4));
+        list.addView(nm);
+
+        list.addView(ui.header(getString(R.string.custom_font)));
+        LinearLayout fc = ui.card();
+        final Ui.Flow fonts = ui.flow();
+        final Runnable[] fr = new Runnable[1];
+        fr[0] = () -> {
+            fonts.removeAllViews();
+            String cur = Prefs.str(this, Custom.key(id, "font"), "bebas");
+            for (final String f : Custom.FONTS) {
+                TextView ch = ui.chip("12:30", f.equals(cur), v -> {
+                    Prefs.get(this).edit().putString(Custom.key(id, "font"), f).apply();
+                    fr[0].run();
+                });
+                ch.setTypeface(Fonts.get(this, Custom.font(f)));
+                ch.setTextSize(18);
+                fonts.addView(ch);
+            }
+        };
+        fr[0].run();
+        fc.addView(fonts);
+        list.addView(fc);
+
+        list.addView(ui.header(getString(R.string.custom_color)));
+        LinearLayout cc = ui.card();
+        cc.addView(choiceChips(Custom.key(id, "color"), "grad", Custom.COLORS, new String[]{getString(R.string.cc_grad),
+                getString(R.string.cc_accent), getString(R.string.cc_duo), getString(R.string.cc_white), getString(R.string.cc_hue)},
+                () -> { int y = scroll.getScrollY(); build(); scroll.post(() -> scroll.scrollTo(0, y)); }));
+        if ("hue".equals(Prefs.str(this, Custom.key(id, "color"), "grad"))) {
+            cc.addView(ui.divider());
+            cc.addView(sliderRow(getString(R.string.custom_hue), Custom.key(id, "hue"), 0, 359, 200, v -> v + "°"));
+        }
+        list.addView(cc);
+
+        list.addView(ui.header(getString(R.string.custom_layout)));
+        LinearLayout lc = ui.card();
+        lc.addView(choiceChips(Custom.key(id, "layout"), "center", Custom.LAYOUTS, new String[]{getString(R.string.cl_center),
+                getString(R.string.cl_stack), getString(R.string.cl_corner), getString(R.string.cl_side)}, null));
+        lc.addView(ui.divider());
+        lc.addView(sliderRow(getString(R.string.custom_size), Custom.key(id, "size"), 50, 100, 90, v -> v + "%"));
+        lc.addView(ui.divider());
+        lc.addView(switchRow(getString(R.string.custom_date), null, Custom.key(id, "date"), true));
+        lc.addView(ui.divider());
+        lc.addView(switchRow(getString(R.string.custom_info), getString(R.string.custom_info_sub), Custom.key(id, "info"), true));
+        lc.addView(ui.divider());
+        lc.addView(switchRow(getString(R.string.custom_sec), getString(R.string.custom_sec_sub), Custom.key(id, "sec"), false));
+        list.addView(lc);
+
+        LinearLayout actions = ui.row();
+        actions.setPadding(0, ui.px(18), 0, 0);
+        actions.addView(ui.button(getString(R.string.custom_show), true, v -> {
+            List<String> en = Prefs.list(this, Prefs.CLOCKS, clockDefault());
+            if (!en.contains(id)) { en = ordered(en, id); Prefs.putList(this, Prefs.CLOCKS, en); }
+            Prefs.get(this).edit().putString(Prefs.CLOCK_CURRENT, id)
+                    .putInt(Prefs.PAGE_CURRENT, Math.max(0, Prefs.list(this, Prefs.PAGES, Prefs.join(Prefs.DEFAULT_PAGES)).indexOf("clock")))
+                    .apply();
+            startActivity(new Intent(this, StandbyActivity.class));
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        View gap = new View(this);
+        actions.addView(gap, ui.lp(ui.px(10), 1));
+        actions.addView(ui.button(getString(R.string.custom_delete), false, v ->
+                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setMessage(getString(R.string.custom_delete_q, getString(R.string.f_custom_n, number)))
+                        .setPositiveButton(R.string.custom_delete, (d, w) -> { Custom.delete(this, id); onBackPressed(); })
+                        .setNegativeButton(android.R.string.cancel, null).show()),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        list.addView(actions);
+    }
+
     /** Keeps the canonical order of faces when re-enabling one. */
     private List<String> ordered(List<String> en, String add) {
         List<String> out = new ArrayList<>();
         for (Face f : clockPreviews) if (en.contains(f.id) || f.id.equals(add)) out.add(f.id);
+        for (String id : Custom.ids(this)) if (en.contains(id) || id.equals(add)) out.add(id);   // own faces stay at the end
         return out;
+    }
+
+    /** Every face, own ones included, as the list reads before anyone changed it. */
+    private String clockDefault() {
+        String all = allIds(clockPreviews);
+        List<String> mine = Custom.ids(this);
+        return mine.isEmpty() ? all : all + "," + String.join(",", mine);
     }
 
     private static String allIds(List<Face> faces) {
@@ -730,6 +898,21 @@ public class SettingsActivity extends Activity {
                 R.string.w_weather, R.string.w_notifications, R.string.w_world, R.string.w_media,
                 R.string.w_alarm, R.string.w_sun, R.string.w_day, R.string.w_photo, R.string.page_delivery,
                 R.string.u_alert, R.string.u_outage, R.string.w_rates, R.string.w_air};
+        TextView lh = ui.text(getString(R.string.layout_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
+        lh.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(6));
+        card.addView(lh);
+        if (!Prefs.str(this, Prefs.WIDGET_LAYOUT, "").isEmpty()) {
+            TextView reset = ui.smallButton(getString(R.string.layout_reset), v -> {
+                Prefs.get(this).edit().putString(Prefs.WIDGET_LAYOUT, "").apply();
+                int y = scroll.getScrollY();
+                build();
+                scroll.post(() -> scroll.scrollTo(0, y));
+            });
+            LinearLayout.LayoutParams rp = ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rp.setMargins(ui.px(18), ui.px(2), ui.px(18), ui.px(8));
+            card.addView(reset, rp);
+        }
+        card.addView(ui.divider());
         TextView l = ui.text(getString(R.string.left_stack), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
         l.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(2));
         card.addView(l);
@@ -764,12 +947,12 @@ public class SettingsActivity extends Activity {
     private void musicSection() {
         list.addView(ui.header(getString(R.string.sec_music)));
         LinearLayout card = ui.card();
-        String[] ids = {"lyrics", "vinyl", "spectrum", "glow"};
-        int[] names = {R.string.m_lyrics, R.string.m_vinyl, R.string.m_spectrum, R.string.m_glow};
+        String[] ids = {"lyrics", "cover", "queue", "vinyl", "spectrum", "glow"};
+        int[] names = {R.string.m_lyrics, R.string.m_cover, R.string.m_queue, R.string.m_vinyl, R.string.m_spectrum, R.string.m_glow};
         TextView t = ui.text(getString(R.string.music_styles), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
         t.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
         card.addView(t);
-        card.addView(multiChips(Prefs.MUSIC, "lyrics,vinyl,spectrum,glow", ids, names, false));
+        card.addView(multiChips(Prefs.MUSIC, "lyrics,cover,queue,vinyl,spectrum,glow", ids, names, false));
         card.addView(ui.divider());
         card.addView(switchRow(getString(R.string.opt_auto_music), getString(R.string.opt_auto_music_sub), Prefs.AUTO_MUSIC, false));
         card.addView(ui.divider());
@@ -784,6 +967,10 @@ public class SettingsActivity extends Activity {
         TextView dh = ui.text(getString(R.string.delivery_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
         dh.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(6));
         dc.addView(dh);
+        dc.addView(switchRow(getString(R.string.opt_live_card), getString(R.string.opt_live_card_sub), Prefs.LIVE_CARD, true));
+        dc.addView(ui.divider());
+        dc.addView(switchRow(getString(R.string.opt_live_nav), getString(R.string.opt_live_nav_sub), Prefs.LIVE_NAV, true));
+        dc.addView(ui.divider());
         dc.addView(switchRow(getString(R.string.opt_auto_delivery), getString(R.string.opt_auto_delivery_sub), Prefs.AUTO_DELIVERY, false));
         dc.addView(ui.divider());
         dc.addView(switchRow(getString(R.string.opt_delivery_any), getString(R.string.opt_delivery_any_sub), Prefs.DELIVERY_ANY, false));

@@ -54,6 +54,10 @@ final class MediaHub {
         @Override public void onMetadataChanged(MediaMetadata m) { readMeta(m); hub.changed(); }
         @Override public void onPlaybackStateChanged(PlaybackState s) { readState(s); hub.changed(); }
         @Override public void onSessionDestroyed() { setController(null); hub.changed(); }
+        @Override public void onQueueChanged(List<android.media.session.MediaSession.QueueItem> q) {
+            readQueue(controller != null ? controller.getPlaybackState() : null);
+            hub.changed();
+        }
     };
 
     void start() {
@@ -125,6 +129,9 @@ final class MediaHub {
         controller = m;
         if (m == null) {
             title = artist = album = packageName = null;
+            queue.clear();
+            upNext.clear();
+            hasQueue = false;
             art = artBlur = null;
             playing = false;
             duration = 0;
@@ -165,24 +172,51 @@ final class MediaHub {
     /** Titles of the next tracks, when the player shares its queue. */
     final java.util.List<String> upNext = new java.util.ArrayList<>();
 
+    /** One track of the player's queue. */
+    static final class QItem {
+        long id;
+        String title, sub;
+        Bitmap icon;
+    }
+
+    /** The rest of the queue after the playing track, as far as the player shares it. */
+    final java.util.List<QItem> queue = new java.util.ArrayList<>();
+    /** The player shares a queue at all, even if nothing comes after this track. */
+    boolean hasQueue;
+
     private void readQueue(PlaybackState s) {
         upNext.clear();
+        queue.clear();
+        hasQueue = false;
         if (controller == null) return;
         try {
             java.util.List<android.media.session.MediaSession.QueueItem> q = controller.getQueue();
             if (q == null) return;
+            hasQueue = true;
             long active = s != null ? s.getActiveQueueItemId() : -1;
             boolean after = active == -1;
             for (android.media.session.MediaSession.QueueItem it : q) {
                 if (after) {
                     CharSequence t = it.getDescription().getTitle();
                     CharSequence a = it.getDescription().getSubtitle();
-                    if (t != null) upNext.add(t + (a != null ? " · " + a : ""));
-                    if (upNext.size() >= 3) break;
+                    if (t != null) {
+                        if (upNext.size() < 3) upNext.add(t + (a != null ? " · " + a : ""));
+                        QItem qi = new QItem();
+                        qi.id = it.getQueueId();
+                        qi.title = t.toString();
+                        qi.sub = a == null ? "" : a.toString();
+                        qi.icon = it.getDescription().getIconBitmap();
+                        queue.add(qi);
+                    }
+                    if (queue.size() >= 30) break;
                 }
                 if (it.getQueueId() == active) after = true;
             }
         } catch (RuntimeException ignored) {}
+    }
+
+    void skipTo(long queueId) {
+        if (controller != null) try { controller.getTransportControls().skipToQueueItem(queueId); } catch (RuntimeException ignored) {}
     }
 
     private long pausedAt;

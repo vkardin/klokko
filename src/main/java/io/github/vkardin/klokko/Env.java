@@ -22,6 +22,7 @@ final class Env {
     boolean controls;        // on-screen controls are visible
     boolean smooth;          // on the charger: animate at the display rate
     float viewW;             // width of the (possibly rotated) screen
+    float viewH;             // and its height
     long uptime;             // SystemClock.uptimeMillis() for animations
     Hub hub;
 

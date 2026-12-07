@@ -65,6 +65,12 @@ public class StandbyActivity extends Activity implements StandbyRoot.Host {
     }
 
     @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        if (root != null && root.leaveEditor()) return;
+        super.onBackPressed();
+    }
+
+    @SuppressWarnings("deprecation")
     private void hideBars() {
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);

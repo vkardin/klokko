@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.0.0
+
+- **Arrange the screen yourself.** Long press the widgets page and it turns into an editor: drag
+  widgets around, pull a corner to make them bigger or smaller, tap one to swap it, add new ones or
+  remove them. Widgets snap to a grid that turns with the phone. **Two halves** brings back the
+  classic flip-through stacks.
+- **Live card.** A delivery, a taxi ride or a route in Google Maps, Waze and other navigators now
+  shows up as a big card at the bottom of every page, with the arrival time and progress; the page
+  above makes room for it. Android 16 live updates are read too, with their coloured trip legs,
+  stops and the moving car on the bar. The arrow folds the card into a small pill in the corner;
+  a new order or trip opens it again. The delivery page is now called **On the way**.
+- **New player styles.** **Cover** puts the album art over the whole screen, slowly drifting, with
+  the line being sung over it; the buttons come up with a tap. **Queue** shows what plays next with
+  covers; tap a track to jump to it. Both are added to your music styles.
+- **Your own clock faces.** **Clocks → My faces → Create a face**: choose one of eleven fonts, a
+  colour (gradient, accent, two colours, white or your own hue), a layout (centre, hours over
+  minutes, corner, with an info column), the size, date, seconds and info line. Up to six faces,
+  each with a live preview.
+- New settings: **Music → On the way → Live card** and **Navigation**.
+
 ## 2.5.0
 
 - Calls show up on Klokko. An incoming call opens a full-screen card with the caller's name and

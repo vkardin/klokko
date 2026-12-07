@@ -231,6 +231,7 @@ final class Hub {
     }
 
     void setDeliveries(List<Delivery> d) {
+        if (d.isEmpty() && kept != null && kept.kind == Delivery.NAVIGATION) kept = null;
         if (d.isEmpty() && kept != null && !(kept.done() && System.currentTimeMillis() - keptAt > 10 * 60_000L)
                 && System.currentTimeMillis() - keptAt < 90 * 60_000L) {
             kept.dismissed = true;
@@ -249,7 +250,7 @@ final class Hub {
         if (near && !deliveryNear) deliveryNearAt = SystemClock.uptimeMillis();
         deliveryNear = near;
         if (d.isEmpty()) firstSeen.clear();
-        String top = d.isEmpty() ? null : d.get(0).key + "|" + d.get(0).title;
+        String top = d.isEmpty() ? null : d.get(0).identity();
         if (top != null && !top.equals(lastDeliveryKey)) deliveryNewAt = SystemClock.uptimeMillis();
         lastDeliveryKey = top;
         deliveries.clear();
@@ -260,14 +261,26 @@ final class Hub {
     static final class Delivery {
         static final String[] APPS = {"glovo", "bolt", "mtakso", "wolt", "uber", "uklon", "rocket", "novaposhta", "meest",
                 "ukrposhta", "zakaz", "silpo", "atb", "foodtech", "eats", "yandex", "deliveroo", "justeat", "doordash", "rozetka"};
+        static final String[] TAXI = {"uber", "bolt", "mtakso", "uklon", "taxi", "lyft", "freenow", "cabify", "ontaxi"};
+        static final String[] NAV = {"com.google.android.apps.maps", "com.waze", "ru.yandex.yandexnavi", "ru.yandex.yandexmaps",
+                "net.osmand", "app.organicmaps", "com.mapswithme", "com.here.app", "com.sygic", "com.citymapper", "com.tomtom"};
+        static final int DELIVERY = 0, RIDE = 1, NAVIGATION = 2, OTHER = 3;
 
-        String key, pkg, app, title, text, sub;
-        boolean dismissed;
+        // Android 16 live updates: promoted notifications and their segmented progress bar
+        static final int FLAG_PROMOTED = 0x00040000;
+        static final String X_CRITICAL = "android.shortCriticalText", X_SEGMENTS = "android.progressSegments",
+                X_POINTS = "android.progressPoints", X_TRACKER = "android.progressTrackerIcon",
+                X_REQUEST_PROMOTED = "android.requestPromotedOngoing";
+
+        String key, pkg, app, title, text, sub, critical;
+        int kind;
+        boolean dismissed, promoted;
         int progress = -1, max;
         boolean indeterminate, ongoing;
         long when;
         int color;
-        android.graphics.drawable.Drawable icon;
+        int[] segLen, segColor, pointPos, pointColor;      // null when the app gives a plain bar
+        android.graphics.drawable.Drawable icon, tracker;
         android.graphics.Bitmap picture;
         android.app.PendingIntent open;
 
@@ -277,16 +290,34 @@ final class Hub {
             return false;
         }
 
+        static boolean isNavApp(String pkg) {
+            for (String a : NAV) if (pkg.startsWith(a)) return true;
+            return false;
+        }
+
+        static boolean isRideApp(String pkg) {
+            String p = pkg.toLowerCase();
+            for (String a : TAXI) if (p.contains(a.toLowerCase())) return true;
+            return false;
+        }
+
         static Delivery from(Context c, android.service.notification.StatusBarNotification s, boolean anyLive) {
             android.app.Notification n = s.getNotification();
             android.os.Bundle x = n.extras;
             if (x.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION)) return null;
             if (c.getPackageName().equals(s.getPackageName())) return null;
+            if (android.app.Notification.CATEGORY_CALL.equals(n.category) || android.app.Notification.CATEGORY_ALARM.equals(n.category)) return null;
             int max = x.getInt(android.app.Notification.EXTRA_PROGRESS_MAX, 0);
             boolean indet = x.getBoolean(android.app.Notification.EXTRA_PROGRESS_INDETERMINATE, false);
-            boolean hasProgress = max > 0 || indet;
+            java.util.ArrayList<android.os.Bundle> segs = bundles(x, X_SEGMENTS);
+            boolean hasProgress = max > 0 || indet || segs != null;
+            boolean promoted = s.isOngoing() && ((n.flags & FLAG_PROMOTED) != 0 || x.getBoolean(X_REQUEST_PROMOTED, false));
+            // turn-by-turn guidance: its own category, or a maps app's ongoing card with a manoeuvre arrow
+            boolean nav = s.isOngoing() && Prefs.bool(c, Prefs.LIVE_NAV, true) && ("navigation".equals(n.category)
+                    || (isNavApp(s.getPackageName()) && n.getLargeIcon() != null && !"service".equals(n.category)
+                    && !"status".equals(n.category) && !"progress".equals(n.category) && !"location_sharing".equals(n.category)));
             boolean known = isDeliveryApp(s.getPackageName());
-            if (!known && !(anyLive && s.isOngoing() && hasProgress)) return null;
+            if (!known && !nav && !promoted && !(anyLive && s.isOngoing() && hasProgress)) return null;
             if ((n.flags & android.app.Notification.FLAG_GROUP_SUMMARY) != 0) return null;
             CharSequence t = x.getCharSequence(android.app.Notification.EXTRA_TITLE);
             CharSequence tx = x.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT);
@@ -295,6 +326,36 @@ final class Hub {
             Delivery d = new Delivery();
             d.key = s.getKey();
             d.pkg = s.getPackageName();
+            d.promoted = promoted;
+            d.kind = nav ? NAVIGATION : isRideApp(d.pkg) ? RIDE : known ? DELIVERY : OTHER;
+            CharSequence crit = x.getCharSequence(X_CRITICAL);
+            d.critical = crit == null || crit.length() == 0 ? null : crit.toString();
+            if (segs != null) {
+                int sum = 0;
+                d.segLen = new int[segs.size()];
+                d.segColor = new int[segs.size()];
+                for (int i = 0; i < segs.size(); i++) {
+                    d.segLen[i] = Math.max(0, segs.get(i).getInt("length", 0));
+                    d.segColor[i] = segs.get(i).getInt("colorInt", 0);
+                    sum += d.segLen[i];
+                }
+                if (sum <= 0) d.segLen = d.segColor = null;
+                else if (max <= 0) max = sum;
+            }
+            java.util.ArrayList<android.os.Bundle> pts = bundles(x, X_POINTS);
+            if (pts != null) {
+                d.pointPos = new int[pts.size()];
+                d.pointColor = new int[pts.size()];
+                for (int i = 0; i < pts.size(); i++) {
+                    d.pointPos[i] = pts.get(i).getInt("position", 0);
+                    d.pointColor[i] = pts.get(i).getInt("colorInt", 0);
+                }
+            }
+            if (max <= 0 && (d.segLen != null || d.pointPos != null) && !indet) max = 100;
+            try {
+                Object ti = x.getParcelable(X_TRACKER);
+                if (ti instanceof android.graphics.drawable.Icon) d.tracker = ((android.graphics.drawable.Icon) ti).loadDrawable(c);
+            } catch (RuntimeException ignored) {}
             d.title = t == null ? "" : t.toString();
             d.text = tx == null ? "" : tx.toString().replace('\n', ' ');
             CharSequence sub = x.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT);
@@ -329,6 +390,21 @@ final class Hub {
             return d;
         }
 
+        @SuppressWarnings("deprecation")
+        private static java.util.ArrayList<android.os.Bundle> bundles(android.os.Bundle x, String k) {
+            try {
+                java.util.ArrayList<android.os.Bundle> l = x.getParcelableArrayList(k);
+                return l == null || l.isEmpty() ? null : l;
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+
+        /** Navigation and other updates change every few seconds; only a new trip or order is news. */
+        String identity() {
+            return kind == NAVIGATION || kind == OTHER ? key : key + "|" + title;
+        }
+
         /** The order is finished. */
         boolean done() {
             String all = (title + " " + text).toLowerCase();
@@ -340,6 +416,7 @@ final class Hub {
 
         /** The courier is close or already here. */
         boolean near() {
+            if (kind == NAVIGATION) return false;
             String all = (title + " " + text).toLowerCase();
             String[] k = {"рядом", "поруч", "біля", "подъезжа", "під'їжджа", "прибыл", "прибув", "на месте", "на місці",
                     "у двери", "біля дверей", "nearby", "arriv", "outside", "is here", "встречайте", "зустрічайте"};
@@ -349,6 +426,7 @@ final class Hub {
 
         /** "15 min", "15–25 min" or "18:40" found in the notification text. */
         String eta() {
+            if (critical != null) return critical;
             String all = title + " " + text + " " + (sub == null ? "" : sub);
             java.util.regex.Matcher m = java.util.regex.Pattern
                     .compile("(\\d{1,3})\\s*[–—-]\\s*(\\d{1,3})\\s*(мин|хв|min)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(all);

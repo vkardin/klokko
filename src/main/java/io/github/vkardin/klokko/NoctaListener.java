@@ -318,7 +318,12 @@ public class NoctaListener extends NotificationListenerService {
         Hub hub = Hub.get(this);
         hub.notifs.clear();
         hub.notifs.addAll(out);
-        Collections.sort(deliveries, (a, b) -> Long.compare(b.when, a.when));
+        // a trip being navigated comes first, then the newest order
+        Collections.sort(deliveries, (a, b) -> {
+            boolean na = a.kind == Hub.Delivery.NAVIGATION, nb = b.kind == Hub.Delivery.NAVIGATION;
+            if (na != nb) return na ? -1 : 1;
+            return Long.compare(b.when, a.when);
+        });
         hub.setDeliveries(deliveries);
         if (urgent != null && hub.urgent != null && urgent.key.equals(hub.urgent.key)) urgent.seenAt = hub.urgent.seenAt;
         else if (urgent != null) urgent.seenAt = android.os.SystemClock.uptimeMillis();
