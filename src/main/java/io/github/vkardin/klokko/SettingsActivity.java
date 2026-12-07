@@ -84,9 +84,23 @@ public class SettingsActivity extends Activity {
             }
         }
         ChargeWatcher.sync(this);
+        resumed = true;
+        Updater.listen(updListener);
+        Updater.resumeConfirm(this);
+        if (installAfterPermission) {
+            installAfterPermission = false;
+            if (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) startUpdate();
+        }
+        Updater.check(this, false, false);
         int y = scroll.getScrollY();
         build();
         scroll.post(() -> scroll.scrollTo(0, y));
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        Updater.unlisten(updListener);
+        super.onPause();
     }
 
     private int accent() {
@@ -95,6 +109,7 @@ public class SettingsActivity extends Activity {
 
     private void build() {
         list.removeAllViews();
+        updBox = null;
         ui = new Ui(this, accent());
         previewEnv = new Env(this);
         previewEnv.hub = Hub.get(this);
@@ -140,6 +155,10 @@ public class SettingsActivity extends Activity {
         list.addView(actions);
 
         if (category == null) {
+            updBox = new LinearLayout(this);
+            updBox.setOrientation(LinearLayout.VERTICAL);
+            list.addView(updBox);
+            fillUpdate();
             menu();
             footer();
         } else {
@@ -190,7 +209,7 @@ public class SettingsActivity extends Activity {
             case "ua": ukraine(); break;
             case "weather": weatherSection(); break;
             case "night": nightSection(); break;
-            default: behaviour(); break;
+            default: behaviour(); updates(); break;
         }
     }
 
@@ -728,6 +747,8 @@ public class SettingsActivity extends Activity {
         card.addView(ui.divider());
         card.addView(switchRow(getString(R.string.opt_private), getString(R.string.opt_private_sub), Prefs.NOTIF_PRIVATE, false));
         card.addView(ui.divider());
+        card.addView(switchRow(getString(R.string.opt_strip), getString(R.string.opt_strip_sub), Prefs.NOTIF_STRIP, true));
+        card.addView(ui.divider());
         card.addView(switchRow(getString(R.string.opt_banners), getString(R.string.opt_banners_sub), Prefs.BANNERS, true));
         card.addView(ui.divider());
         card.addView(sliderRow(getString(R.string.banner_time), Prefs.BANNER_SECONDS, 3, 15, 6, v -> v + " " + getString(R.string.unit_sec)));
@@ -1124,6 +1145,129 @@ public class SettingsActivity extends Activity {
         card.addView(ui.divider());
         card.addView(ui.item(getString(R.string.tile_title), getString(R.string.tile_sub), null, null));
         list.addView(card);
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    static volatile boolean resumed;
+    private LinearLayout updBox;
+    private boolean installAfterPermission;
+    private final Runnable updListener = this::fillUpdate;
+
+    /** In "Behaviour": current version, status of the last check and the auto-check switch. */
+    private void updates() {
+        list.addView(ui.header(getString(R.string.sec_updates)));
+        updBox = ui.card();
+        list.addView(updBox);
+        fillUpdate();
+    }
+
+    private String updStatus() {
+        switch (Updater.state) {
+            case Updater.CHECKING: return getString(R.string.upd_checking);
+            case Updater.LATEST: return getString(R.string.upd_latest);
+            case Updater.FAILED: return getString(R.string.upd_failed) + (Updater.error != null ? " · " + Updater.error : "");
+            default: {
+                long at = Prefs.get(this).getLong(Prefs.UPD_CHECKED_AT, 0);
+                if (at == 0) return getString(R.string.upd_never);
+                return getString(R.string.upd_checked, android.text.format.DateUtils.getRelativeTimeSpanString(at,
+                        System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS));
+            }
+        }
+    }
+
+    /** Fills the update box: the big card on the main screen, the settings card in "Behaviour". */
+    private void fillUpdate() {
+        if (updBox == null || isFinishing()) return;
+        updBox.removeAllViews();
+        Updater.Release r = Updater.pending(this);
+        boolean busy = Updater.state == Updater.DOWNLOADING || Updater.state == Updater.INSTALLING;
+        if (category == null) {
+            // main screen: only when there is something to install
+            if (r == null) return;
+            LinearLayout card = ui.card();
+            card.setPadding(ui.px(20), ui.px(18), ui.px(20), ui.px(18));
+            TextView t = ui.text(getString(R.string.upd_available, r.version), 18, Fonts.TEXT_BOLD, Ui.TEXT);
+            card.addView(t);
+            String sub = getString(R.string.upd_now, Updater.current(this))
+                    + (r.size > 0 ? String.format(Locale.ROOT, "  ·  %.1f MB", r.size / 1048576f) : "");
+            TextView st = ui.text(sub, 13, Fonts.TEXT, Ui.TEXT_DIM);
+            st.setPadding(0, ui.px(2), 0, 0);
+            card.addView(st);
+            if (r.notes != null && !r.notes.isEmpty()) {
+                TextView n = ui.text(r.notes, 14, Fonts.TEXT, Ui.TEXT_DIM);
+                n.setPadding(0, ui.px(12), 0, 0);
+                n.setLineSpacing(ui.px(3), 1f);
+                n.setMaxLines(10);
+                n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                card.addView(n);
+            }
+            if (Updater.state == Updater.FAILED) {
+                TextView e = ui.text(getString(R.string.upd_failed) + (Updater.error != null ? " · " + Updater.error : ""),
+                        13, Fonts.TEXT, 0xFFFF8A80);
+                e.setPadding(0, ui.px(10), 0, 0);
+                card.addView(e);
+            }
+            String label;
+            if (Updater.state == Updater.DOWNLOADING) label = getString(R.string.upd_downloading, Updater.progress);
+            else if (Updater.state == Updater.INSTALLING) label = getString(R.string.upd_installing);
+            else label = getString(Updater.state == Updater.FAILED ? R.string.upd_retry : R.string.upd_install);
+            LinearLayout row = ui.row();
+            TextView b = ui.button(label, true, v -> { if (!busy) onUpdateClick(); });
+            b.setAlpha(busy ? 0.6f : 1f);
+            row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (Updater.state == Updater.FAILED) {
+                row.addView(new View(this), ui.lp(ui.px(10), 1));
+                row.addView(ui.button(getString(R.string.upd_github), false, v -> openUrl(Updater.PAGE)),
+                        new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            }
+            row.setPadding(0, ui.px(16), 0, 0);
+            card.addView(row);
+            updBox.addView(ui.header(getString(R.string.sec_updates)));
+            updBox.addView(card);
+            return;
+        }
+        String status = r != null && !busy && Updater.state != Updater.FAILED && Updater.state != Updater.CHECKING
+                ? getString(R.string.upd_available, r.version) : updStatus();
+        if (Updater.state == Updater.DOWNLOADING) status = getString(R.string.upd_downloading, Updater.progress);
+        else if (Updater.state == Updater.INSTALLING) status = getString(R.string.upd_installing);
+        View end;
+        if (r != null && !busy) end = ui.smallButton(getString(R.string.upd_install), v -> onUpdateClick());
+        else if (!busy && Updater.state != Updater.CHECKING) end = ui.smallButton(getString(R.string.upd_check), v -> Updater.check(this, true, false));
+        else end = null;
+        updBox.addView(ui.item(getString(R.string.upd_version, Updater.current(this)), status, end, null));
+        updBox.addView(ui.divider());
+        updBox.addView(switchRow(getString(R.string.opt_upd_auto), getString(R.string.opt_upd_auto_sub), Prefs.UPD_AUTO, true));
+    }
+
+    private void onUpdateClick() {
+        Updater.Release r = Updater.pending(this);
+        if (r == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            installAfterPermission = true;
+            Toast.makeText(this, R.string.upd_allow_sources, Toast.LENGTH_LONG).show();
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException e) {
+                installAfterPermission = false;
+                openUrl(Updater.PAGE);
+            }
+            return;
+        }
+        startUpdate();
+    }
+
+    private void startUpdate() {
+        Updater.Release r = Updater.pending(this);
+        if (r == null) return;
+        Updater.cancelNotification(this);
+        Updater.install(this, r);
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (RuntimeException ignored) {}
     }
 
     private void footer() {

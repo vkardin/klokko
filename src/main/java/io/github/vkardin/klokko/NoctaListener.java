@@ -173,6 +173,14 @@ public class NoctaListener extends NotificationListenerService {
                 }
             }
             try {
+                android.graphics.drawable.Icon si = n.getSmallIcon();
+                if (si != null) {
+                    android.graphics.drawable.Drawable d = si.loadDrawable(this);
+                    if (d != null) it.small = d.mutate();
+                }
+            } catch (RuntimeException ignored) {
+            }
+            try {
                 ApplicationInfo ai = pm.getApplicationInfo(s.getPackageName(), 0);
                 it.app = pm.getApplicationLabel(ai).toString();
                 it.icon = pm.getApplicationIcon(ai);

@@ -552,6 +552,7 @@ public class StandbyRoot extends View {
         } else {
             drawPage(c, page, 0, true);
         }
+        drawStrip(c, w, h);
         c.restore();
         if (overlay > 0.01f) drawOverlay(c, w, h);
         drawAlertPill(c, w, h);
@@ -841,6 +842,107 @@ public class StandbyRoot extends View {
         c.drawText(Draw.ellipsize(a, priv ? getContext().getString(R.string.hidden_content) : it.text, tw), tx, cy + 22 * dp, a);
     }
 
+    // ------------------------------------------------------------------ notification strip
+
+    /** One icon per app with waiting notifications, newest app first. */
+    private final List<Hub.NotifItem> stripItems = new ArrayList<>();
+    private final List<RectF> stripHits = new ArrayList<>();
+    /** When each app's icon first appeared, for the fade-in. */
+    private final Map<String, Long> stripSeen = new java.util.HashMap<>();
+    private static final int STRIP_MAX = 7;
+    private static final long STRIP_FADE = 450;
+
+    private boolean stripOn() {
+        return !preview && Prefs.bool(getContext(), Prefs.NOTIF_STRIP, true);
+    }
+
+    /** Quiet row of monochrome app icons at the bottom edge, so it is clear what has come in. */
+    private void drawStrip(Canvas c, float w, float h) {
+        stripItems.clear();
+        stripHits.clear();
+        if (!stripOn() || hub.notifs.isEmpty()) {
+            stripSeen.clear();
+            return;
+        }
+        Set<String> pkgs = new HashSet<>();
+        for (Hub.NotifItem it : hub.notifs) if (pkgs.add(it.pkg)) stripItems.add(it);
+        stripSeen.keySet().retainAll(pkgs);
+        for (String pk : pkgs) if (!stripSeen.containsKey(pk)) stripSeen.put(pk, env.uptime);
+        // the page dots take this place while the controls are up
+        float vis = 1 - overlay;
+        if (vis <= 0.01f) return;
+        Palette p = env.p;
+        float dp = env.dp;
+        float s = 15 * dp, gap = 14 * dp;
+        int n = Math.min(stripItems.size(), STRIP_MAX);
+        int more = stripItems.size() - n;
+        TextPaint mt = null;
+        String ms = null;
+        float mw = 0;
+        if (more > 0) {
+            ms = "+" + more;
+            mt = Draw.text(Fonts.get(getContext(), Fonts.TEXT_MEDIUM), 11.5f * dp, p.fgDim);
+            mw = mt.measureText(ms);
+        }
+        float total = n * s + (n - 1) * gap + (more > 0 ? gap * 0.8f + mw : 0);
+        float cy = Math.min(h - 13 * dp, content.bottom + (h - content.bottom) / 2);
+        float x = w / 2 - total / 2;
+        int tint = p.night ? p.fgDim : Palette.mix(p.fgDim, p.fg, 0.25f);
+        for (int i = 0; i < n; i++) {
+            Hub.NotifItem it = stripItems.get(i);
+            Long since = stripSeen.get(it.pkg);
+            float k = since == null ? 1 : Math.min(1, Math.max(0, (env.uptime - since) / (float) STRIP_FADE));
+            k = 1 - (1 - k) * (1 - k) * (1 - k);
+            float cx = x + s / 2;
+            float sz = s * (0.6f + 0.4f * k);
+            float alpha = vis * k * (p.night ? 0.75f : 0.9f);
+            android.graphics.drawable.Drawable d = it.small;
+            if (d != null) {
+                d.setBounds(Math.round(cx - sz / 2), Math.round(cy - sz / 2), Math.round(cx + sz / 2), Math.round(cy + sz / 2));
+                d.setTint(tint);
+                d.setAlpha(Math.round(255 * alpha));
+                d.draw(c);
+            } else {
+                c.drawCircle(cx, cy, sz * 0.28f, Draw.fill(Palette.alpha(tint, alpha)));
+            }
+            RectF hit = new RectF(cx - s / 2 - gap / 2, cy - s / 2 - 12 * dp, cx + s / 2 + gap / 2, h);
+            stripHits.add(hit);
+            x += s + gap;
+        }
+        if (mt != null) {
+            mt.setColor(Palette.alpha(tint, vis * (p.night ? 0.75f : 0.9f)));
+            c.drawText(ms, x - gap + gap * 0.8f, cy + 4 * dp, mt);
+        }
+    }
+
+    /** Still fading icons in: frames are needed for a moment. */
+    private boolean stripAnimating() {
+        if (!stripOn()) return false;
+        for (Long t : stripSeen.values()) if (env.uptime - t < STRIP_FADE + 50) return true;
+        return false;
+    }
+
+    /** Tap on an icon shows that app's newest notification as a card, or opens it when cards are off. */
+    private boolean tapStrip(float x, float y) {
+        if (overlay > 0.5f) return false;
+        for (int i = 0; i < stripHits.size() && i < stripItems.size(); i++) {
+            if (!stripHits.get(i).contains(x, y)) continue;
+            Hub.NotifItem it = stripItems.get(i);
+            if (Prefs.bool(getContext(), Prefs.BANNERS, true)) {
+                hub.banner = it;
+                hub.bannerAt = SystemClock.uptimeMillis();
+            } else {
+                try {
+                    if (it.open != null) it.open.send();
+                } catch (Exception ignored) {}
+            }
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            invalidate();
+            return true;
+        }
+        return false;
+    }
+
     private String currentLabel() {
         String id = pages.get(page);
         Context c = getContext();
@@ -926,6 +1028,7 @@ public class StandbyRoot extends View {
         if (overlayAnim != null) t = Face.TICK_FRAME;
         if (hub.ua.alert && !preview) t = Math.min(t, 1000);
         if (sunrise > 0) t = Math.min(t, 10_000);
+        if (stripAnimating()) t = Face.TICK_FRAME;
         if (hub.bannerAt != 0) {
             long bt = env.uptime - hub.bannerAt;
             long bd = bannerDur();
@@ -1154,6 +1257,7 @@ public class StandbyRoot extends View {
             invalidate();
             return;
         }
+        if (tapStrip(x, y)) return;
         if (overlay > 0.5f && !gearRect.isEmpty() && host != null) {
             RectF g = new RectF(gearRect);
             g.inset(-12 * env.dp, -12 * env.dp);

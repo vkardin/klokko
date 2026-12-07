@@ -273,7 +273,7 @@
     <string name="c_night">Ночной режим</string>
     <string name="c_night_sub">Датчик, расписание, красный, затемнение</string>
     <string name="c_more">Поведение</string>
-    <string name="c_more_sub">Выгорание, жесты, плитка</string>
+    <string name="c_more_sub">Выгорание, жесты, плитка, обновления</string>
     <string name="alert_style">Тревога на других страницах</string>
     <string name="as_pill">Плашка со временем</string>
     <string name="as_dot">Красный кружок с иконкой</string>
@@ -410,4 +410,28 @@
     <string name="opt_delivery_any_sub">Не только доставка и такси</string>
     <string name="opt_status">Заряд и погода на циферблатах</string>
     <string name="opt_status_sub">Маленькие подписи, на каждом циферблате по-своему</string>
+    <string name="ch_update">Обновления</string>
+    <string name="sec_updates">Обновления</string>
+    <string name="upd_available">Доступна Klokko %1$s</string>
+    <string name="upd_tap">Нажмите, чтобы посмотреть, что нового, и обновить</string>
+    <string name="upd_ready">Klokko %1$s готова к установке</string>
+    <string name="upd_tap_install">Нажмите, чтобы завершить обновление</string>
+    <string name="upd_now">Сейчас стоит %1$s</string>
+    <string name="upd_install">Обновить</string>
+    <string name="upd_retry">Ещё раз</string>
+    <string name="upd_github">Открыть GitHub</string>
+    <string name="upd_check">Проверить</string>
+    <string name="upd_checking">Проверяю…</string>
+    <string name="upd_latest">Стоит последняя версия</string>
+    <string name="upd_failed">Не удалось обновить</string>
+    <string name="upd_never">Ещё не проверялось</string>
+    <string name="upd_checked">Проверено %1$s</string>
+    <string name="upd_downloading">Загрузка %1$d%%</string>
+    <string name="upd_installing">Установка…</string>
+    <string name="upd_version">Версия %1$s</string>
+    <string name="upd_allow_sources">Разрешите Klokko устанавливать обновления и вернитесь</string>
+    <string name="opt_upd_auto">Проверять обновления</string>
+    <string name="opt_upd_auto_sub">Не чаще двух раз в день, с GitHub. Без вас ничего не ставится</string>
+    <string name="opt_strip">Значки уведомлений</string>
+    <string name="opt_strip_sub">Маленькие значки приложений внизу, пока есть уведомления. Нажмите, чтобы прочитать</string>
 </resources>

@@ -121,6 +121,7 @@ public class StandbyActivity extends Activity implements StandbyRoot.Host {
         updateAod();
         startProximity();
         if (Prefs.bool(this, Prefs.QUIET, true)) NoctaListener.quiet(true);
+        Updater.check(this, false, true);
     }
 
     @Override protected void onPause() {

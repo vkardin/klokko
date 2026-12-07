@@ -371,6 +371,7 @@ final class Hub {
         String page;          // set for Klokko's own info cards: tap opens this page
         String key, pkg, app, title, text;
         android.graphics.drawable.Drawable icon;
+        android.graphics.drawable.Drawable small;   // the app's monochrome status bar icon
         long when;
         int color;
     }

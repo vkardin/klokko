@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.4.0
+
+- Klokko updates itself. Once a release is out on GitHub, the settings show a card with what is
+  new and an **Update** button; Klokko downloads the APK, checks its SHA-256 and signing key, and
+  hands it to Android to install. It checks twice a day at most and can be turned off in
+  **Behaviour → Updates**. From now on there is no need to download APKs by hand.
+- New: notification icons. While notifications are waiting, small monochrome app icons sit at the
+  bottom edge of the screen, one per app, so you can see at a glance what has come in. Tap an icon
+  to read the newest one. Turn it off in **Widgets → Notification icons**.
+
 ## 2.3.0
 
 - New option **Auto start → Only on a wireless charger**. With it on, Klokko opens by itself only

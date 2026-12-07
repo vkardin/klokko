@@ -90,6 +90,14 @@ final class Prefs {
     static final String TIMER_CURRENT = "timer_current";
     static final String VIBRATE = "vibrate";
     static final String BANNERS = "banners";
+    static final String NOTIF_STRIP = "notif_strip";     // row of app icons at the bottom
+    static final String UPD_AUTO = "upd_auto";
+    static final String UPD_CHECKED_AT = "upd_checked_at";
+    static final String UPD_VERSION = "upd_version";
+    static final String UPD_URL = "upd_url";
+    static final String UPD_SHA = "upd_sha";
+    static final String UPD_SIZE = "upd_size";
+    static final String UPD_NOTES = "upd_notes";
     static final String AUTO_DELIVERY = "auto_delivery";
     static final String DELIVERY_CURRENT = "delivery_current";             // dream keeps normal brightness during the day
 
