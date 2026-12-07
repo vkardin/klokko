@@ -186,8 +186,18 @@ public class ChargeWatcher extends Service {
         handler.postDelayed(launchNow, ms);
     }
 
+    /** A call is ringing or going on (phone or app), or another app's alarm is ringing: stay out of the way. */
+    static boolean busy(Context c) {
+        android.media.AudioManager am = c.getSystemService(android.media.AudioManager.class);
+        int mode = am != null ? am.getMode() : android.media.AudioManager.MODE_NORMAL;
+        if (mode == android.media.AudioManager.MODE_RINGTONE || mode == android.media.AudioManager.MODE_IN_CALL
+                || mode == android.media.AudioManager.MODE_IN_COMMUNICATION || mode == 4 /* MODE_CALL_SCREENING */) return true;
+        Hub h = Hub.get(c);
+        return h.urgent != null || h.call != null;
+    }
+
     private void launch() {
-        if (!wanted(this) || StandbyActivity.visible) return;
+        if (!wanted(this) || StandbyActivity.visible || busy(this)) return;
         if (!charging(this) && Prefs.bool(this, Prefs.AOD_POCKET, true)) {
             // check the proximity sensor once, so it does not light up in a pocket
             final android.hardware.SensorManager sm = getSystemService(android.hardware.SensorManager.class);
@@ -214,6 +224,7 @@ public class ChargeWatcher extends Service {
     private static long lastLaunch;
 
     private void post() {
+        if (busy(this)) return;
         PowerManager pm = getSystemService(PowerManager.class);
         if (pm != null && pm.isInteractive() && StandbyActivity.visible) return;
         lastLaunch = android.os.SystemClock.elapsedRealtime();

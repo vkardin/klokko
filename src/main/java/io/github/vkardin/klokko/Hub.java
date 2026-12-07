@@ -361,6 +361,22 @@ final class Hub {
         }
     }
 
+    // ringing call or alarm from another app, shown over everything
+    Urgent urgent;
+    // call in progress, shown as a small green pill
+    Urgent call;
+
+    static final class Urgent {
+        static final int CALL = 1, ALARM = 2;
+        int kind;
+        String key, pkg, app, title, text;
+        android.graphics.drawable.Drawable avatar;
+        android.app.PendingIntent open, yes, no;    // yes = answer / second action, no = decline / first action
+        String yesLabel, noLabel;
+        long when;
+        long seenAt;                                // uptime when Klokko first saw it, for the fade-in
+    }
+
     // newest notification for the in-app banner
     NotifItem banner;
     long bannerAt;

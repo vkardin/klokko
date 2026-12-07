@@ -254,6 +254,11 @@ public class StandbyActivity extends Activity implements StandbyRoot.Host {
         android.widget.Toast.makeText(this, ok ? R.string.sent : R.string.not_sent, android.widget.Toast.LENGTH_SHORT).show();
     }
 
+    @Override public void onUrgent(boolean on) {
+        // a ringing call or alarm lights the screen back up from the pocket/timeout state
+        if (on && sleeping) updateAod();
+    }
+
     @Override public void openSettings() {
         startActivity(new Intent(this, SettingsActivity.class));
     }

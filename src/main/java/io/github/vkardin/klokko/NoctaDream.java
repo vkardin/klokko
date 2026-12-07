@@ -62,6 +62,10 @@ public class NoctaDream extends DreamService implements StandbyRoot.Host {
         if (level > 0) setScreenBright(true);
     }
 
+    @Override public void onUrgent(boolean on) {
+        if (on) setScreenBright(true);
+    }
+
     @Override public void openSettings() {
         Intent i = new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);

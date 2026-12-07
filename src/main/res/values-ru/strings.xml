@@ -434,4 +434,10 @@
     <string name="opt_upd_auto_sub">Не чаще двух раз в день, с GitHub. Без вас ничего не ставится</string>
     <string name="opt_strip">Значки уведомлений</string>
     <string name="opt_strip_sub">Маленькие значки приложений внизу, пока есть уведомления. Нажмите, чтобы прочитать</string>
+    <string name="call_incoming">Входящий звонок</string>
+    <string name="call_answer">Ответить</string>
+    <string name="call_decline">Отклонить</string>
+    <string name="call_dismiss">Закрыть</string>
+    <string name="call_open">Нажмите, чтобы открыть</string>
+    <string name="call_ongoing">Звонок</string>
 </resources>

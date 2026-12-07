@@ -1,7 +1,19 @@
 # Changelog
 
-## 2.4.0
+## 2.5.0
 
+- Calls show up on Klokko. An incoming call opens a full-screen card with the caller's name and
+  photo and big **Answer** and **Decline** buttons, for the phone app and for messengers that use
+  Android's call style. During a call a small green pill with its length stays in the corner; tap
+  it to return to the call.
+- Ringing alarms and timers from other apps get the same card, with their own buttons (snooze,
+  stop) and a bell.
+- Klokko's quiet mode no longer silences callers. While Klokko is on screen, calls from anyone,
+  repeat callers and alarms always get through; your own Do not disturb rules are put back when
+  Klokko closes. Without access to those rules Klokko does not turn on quiet mode at all.
+- A ringing call or alarm wakes Klokko from the dark pocket and timeout state.
+- Klokko no longer opens by itself during a call (phone or app) or while an alarm rings, for
+  example when the screen turns off near your ear.
 - Klokko updates itself. Once a release is out on GitHub, the settings show a card with what is
   new and an **Update** button; Klokko downloads the APK, checks its SHA-256 and signing key, and
   hands it to Android to install. It checks twice a day at most and can be turned off in

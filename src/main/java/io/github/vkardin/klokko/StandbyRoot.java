@@ -45,6 +45,8 @@ public class StandbyRoot extends View {
         /** Shows a reply box for a notification; false if this host cannot. */
         boolean reply(Hub.NotifItem it);
         void onSunrise(float level);
+        /** A call or an alarm is ringing: wake from the dark pocket/timeout state and brighten. */
+        void onUrgent(boolean on);
     }
 
     static final String PAGE_CLOCK = "clock", PAGE_WIDGETS = "widgets", PAGE_MUSIC = "music", PAGE_PHOTOS = "photos", PAGE_DELIVERY = "delivery", PAGE_UA = "ua", PAGE_TIMER = "timer", PAGE_WEATHER = "weather";
@@ -67,6 +69,7 @@ public class StandbyRoot extends View {
     private final List<Face> weatherFaces = WeatherFaces.faces();
     private int weatherIdx;
     private long seenAlert, seenNear, lastUaTick;
+    private String seenUrgent;
     private float sunrise;
     private long seenDelivery;
     private boolean sleeping, forceNight;
@@ -382,6 +385,18 @@ public class StandbyRoot extends View {
                         mh.art != null ? new android.graphics.drawable.BitmapDrawable(getResources(), mh.art) : null, PAGE_MUSIC);
             }
         }
+        Hub.Urgent u = StandbyRoot.this.hub.urgent;
+        String uk = u != null ? u.key : null;
+        if (!StandbyRoot.this.preview && (uk == null ? seenUrgent != null : !uk.equals(seenUrgent))) {
+            seenUrgent = uk;
+            if (uk != null && anim == null && axis != 0) {
+                // drop a half-done swipe: the card takes the touches from here
+                axis = 0;
+                dragX = dragY = 0;
+                if (velocity != null) { velocity.recycle(); velocity = null; }
+            }
+            if (host != null) host.onUrgent(uk != null);
+        }
         UaRepo ua = StandbyRoot.this.hub.ua;
         if (ua.alertChangedAt != 0 && ua.alertChangedAt != seenAlert) {
             seenAlert = ua.alertChangedAt;
@@ -555,12 +570,14 @@ public class StandbyRoot extends View {
         drawStrip(c, w, h);
         c.restore();
         if (overlay > 0.01f) drawOverlay(c, w, h);
+        drawCallPill(c, w, h);
         drawAlertPill(c, w, h);
-        drawBanner(c, w, h);
+        if (urgentProgress() <= 0) drawBanner(c, w, h); else bannerRect.setEmpty();
         if (env.p.night && !preview) {
             float dim = dimLevel();
             if (dim > 0) c.drawColor(Palette.alpha(0xFF000000, dim * 0.7f));
         }
+        drawUrgent(c, w, h);
         c.restore();
         schedule();
     }
@@ -677,7 +694,7 @@ public class StandbyRoot extends View {
         String style = Prefs.str(getContext(), Prefs.ALERT_STYLE, "pill");
         if ("off".equals(style)) return;
         if ("dot".equals(style)) {
-            float rr = 17 * dp, cx = 14 * dp + rr, cy2 = 12 * dp + rr;
+            float rr = 17 * dp, cx = 14 * dp + rr, cy2 = (callRect.isEmpty() ? 12 * dp : callRect.bottom + 8 * dp) + rr;
             c.drawCircle(cx, cy2, rr, Draw.fill(env.p.night ? 0xFF7A1A16 : 0xFFE0302A));
             threatIcon(c, cx, cy2, rr * 1.15f, ua.types.isEmpty() ? "air_raid" : ua.types.iterator().next());
             return;
@@ -685,7 +702,8 @@ public class StandbyRoot extends View {
         String s = getContext().getString(R.string.alert_on) + (ua.alertSince > 0 ? " · " + Ua.since(env, ua.alertSince) : "");
         android.text.TextPaint t = Draw.text(Fonts.get(getContext(), Fonts.TEXT_BOLD), 13 * dp, 0xFFFFFFFF);
         float tw = t.measureText(s);
-        RectF r = new RectF(14 * dp, 12 * dp, 14 * dp + tw + 34 * dp, 42 * dp);
+        float top = callRect.isEmpty() ? 12 * dp : callRect.bottom + 8 * dp;
+        RectF r = new RectF(14 * dp, top, 14 * dp + tw + 34 * dp, top + 30 * dp);
         c.drawRoundRect(r, 15 * dp, 15 * dp, Draw.fill(env.p.night ? 0xFF7A1A16 : 0xFFE0302A));
         c.drawCircle(r.left + 14 * dp, r.centerY(), 4 * dp, Draw.fill(0xFFFFFFFF));
         c.drawText(s, r.left + 24 * dp, r.centerY() + 4.5f * dp, t);
@@ -840,6 +858,203 @@ public class StandbyRoot extends View {
         c.drawText(Draw.ellipsize(a, priv ? it.app : it.title, tw), tx, cy + 4 * dp, a);
         a = Draw.text(Fonts.get(getContext(), Fonts.TEXT), 13.5f * dp, Palette.alpha(p.fgDim, k));
         c.drawText(Draw.ellipsize(a, priv ? getContext().getString(R.string.hidden_content) : it.text, tw), tx, cy + 22 * dp, a);
+    }
+
+    // ------------------------------------------------------------------ calls and alarms
+
+    private final RectF callRect = new RectF();
+    private final RectF uYes = new RectF(), uNo = new RectF(), uBody = new RectF();
+
+    private float urgentProgress() {
+        Hub.Urgent u = hub.urgent;
+        if (preview || u == null) return 0;
+        float t = Math.min(1, Math.max(0, (env.uptime - u.seenAt) / 320f));
+        return 1 - (1 - t) * (1 - t) * (1 - t);
+    }
+
+    private static void send(android.app.PendingIntent pi) {
+        if (pi == null) return;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+                o.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                pi.send(null, 0, null, null, null, null, o.toBundle());
+            } else {
+                pi.send();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Green pill while a call is going on, with its length; tap returns to the call. */
+    private void drawCallPill(Canvas c, float w, float h) {
+        callRect.setEmpty();
+        Hub.Urgent call = hub.call;
+        if (preview || call == null) return;
+        float dp = env.dp;
+        long secs = Math.max(0, (System.currentTimeMillis() - call.when) / 1000);
+        String s = call.when > 0 && secs < 24 * 3600
+                ? (secs >= 3600 ? String.format(java.util.Locale.ROOT, "%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60)
+                : String.format(java.util.Locale.ROOT, "%d:%02d", secs / 60, secs % 60))
+                : getContext().getString(R.string.call_ongoing);
+        TextPaint t = Draw.text(Fonts.get(getContext(), Fonts.TEXT_BOLD), 13 * dp, 0xFFFFFFFF);
+        float tw = t.measureText(s);
+        callRect.set(14 * dp, 12 * dp, 14 * dp + tw + 46 * dp, 42 * dp);
+        c.drawRoundRect(callRect, 15 * dp, 15 * dp, Draw.fill(env.p.night ? 0xFF0F5A2C : 0xFF30A46C));
+        handset(c, callRect.left + 17 * dp, callRect.centerY(), 17 * dp, 0, 0xFFFFFFFF);
+        c.drawText(s, callRect.left + 32 * dp, callRect.centerY() + 4.5f * dp, t);
+    }
+
+    /** Full-screen card for a ringing call or alarm: who, and big answer / decline buttons. */
+    private void drawUrgent(Canvas c, float w, float h) {
+        float k = urgentProgress();
+        uYes.setEmpty();
+        uNo.setEmpty();
+        uBody.setEmpty();
+        if (k <= 0) return;
+        Hub.Urgent u = hub.urgent;
+        float dp = env.dp, m = Math.min(w, h);
+        boolean isCall = u.kind == Hub.Urgent.CALL;
+        c.drawColor(Palette.alpha(0xF2000000, k));
+        float lift = (1 - k) * 24 * dp;
+        // avatar with soft rings that breathe while it rings
+        float ar = m * 0.1f, acx = w / 2, acy = h * 0.25f + lift;
+        float ph = ((env.uptime - u.seenAt) % 1600) / 1600f;
+        int ring = isCall ? 0xFF34C759 : env.p.a1;
+        for (int i = 0; i < 2; i++) {
+            float q = (ph + i * 0.5f) % 1f;
+            c.drawCircle(acx, acy, ar * (1 + q * 0.7f), Draw.stroke(Palette.alpha(ring, k * (1 - q) * 0.55f), 2 * dp));
+        }
+        c.drawCircle(acx, acy, ar, Draw.fill(Palette.alpha(0xFF24222C, k)));
+        if (u.avatar != null) {
+            c.save();
+            android.graphics.Path clip = new android.graphics.Path();
+            clip.addCircle(acx, acy, ar, android.graphics.Path.Direction.CW);
+            c.clipPath(clip);
+            u.avatar.setBounds(Math.round(acx - ar), Math.round(acy - ar), Math.round(acx + ar), Math.round(acy + ar));
+            u.avatar.setAlpha(Math.round(255 * k));
+            u.avatar.draw(c);
+            u.avatar.setAlpha(255);
+            c.restore();
+        } else if (isCall) {
+            String ini = u.title.isEmpty() ? "" : u.title.substring(0, u.title.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.getDefault());
+            if (!ini.isEmpty() && Character.isLetter(ini.codePointAt(0))) {
+                TextPaint ip = Draw.text(Fonts.get(getContext(), Fonts.WIDE_BOLD), ar * 0.9f, Palette.alpha(0xFFFFFFFF, k));
+                ip.setTextAlign(Paint.Align.CENTER);
+                c.drawText(ini, acx, acy + ar * 0.32f, ip);
+            } else {
+                handset(c, acx, acy, ar * 0.9f, 0, Palette.alpha(0xFFFFFFFF, k));
+            }
+        } else {
+            bell(c, acx, acy, ar * 0.95f, Palette.alpha(0xFFFFFFFF, k));
+        }
+        // name and what it is
+        float tw = w * 0.86f;
+        TextPaint tp = Draw.text(Fonts.get(getContext(), Fonts.WIDE_BOLD), Math.min(m * 0.075f, 34 * dp), Palette.alpha(0xFFFFFFFF, k));
+        tp.setTextAlign(Paint.Align.CENTER);
+        String title = u.title.isEmpty() ? u.app : u.title;
+        float ty = acy + ar * 1.75f + tp.getTextSize() * 0.4f;
+        c.drawText(Draw.ellipsize(tp, title, tw), w / 2, ty, tp);
+        TextPaint sp = Draw.text(Fonts.get(getContext(), Fonts.TEXT), Math.min(m * 0.04f, 16 * dp), Palette.alpha(0xB3FFFFFF, k));
+        sp.setTextAlign(Paint.Align.CENTER);
+        String sub = isCall ? getContext().getString(R.string.call_incoming) + " · " + u.app
+                : (u.text.isEmpty() ? u.app : u.text);
+        float sy = ty + sp.getTextSize() * 1.7f;
+        c.drawText(Draw.ellipsize(sp, sub, tw), w / 2, sy, sp);
+        uBody.set(0, acy - ar * 1.7f, w, sy + sp.getTextSize());
+        // buttons
+        float br = Math.min(m * 0.085f, 40 * dp);
+        float by = Math.min(h - br - 34 * dp, Math.max(sy + br + 26 * dp, h * 0.76f)) + lift;
+        float gap = Math.min(w * 0.18f, 150 * dp);
+        TextPaint lp = Draw.text(Fonts.get(getContext(), Fonts.TEXT_MEDIUM), 13 * dp, Palette.alpha(0xCCFFFFFF, k));
+        lp.setTextAlign(Paint.Align.CENTER);
+        if (isCall) {
+            if (u.no != null) {
+                float x = u.yes != null ? w / 2 - gap : w / 2;
+                uNo.set(x - br, by - br, x + br, by + br);
+                c.drawCircle(x, by, br, Draw.fill(Palette.alpha(0xFFE5484D, k)));
+                handset(c, x, by, br * 0.95f, 135, Palette.alpha(0xFFFFFFFF, k));
+                c.drawText(getContext().getString(R.string.call_decline), x, by + br + 20 * dp, lp);
+            }
+            if (u.yes != null) {
+                float x = u.no != null ? w / 2 + gap : w / 2;
+                uYes.set(x - br, by - br, x + br, by + br);
+                float pulse = 1 + 0.06f * (float) Math.sin(ph * Math.PI * 2);
+                c.drawCircle(x, by, br * pulse, Draw.fill(Palette.alpha(0xFF30A46C, k)));
+                handset(c, x, by, br * 0.95f, 0, Palette.alpha(0xFFFFFFFF, k));
+                c.drawText(getContext().getString(R.string.call_answer), x, by + br + 20 * dp, lp);
+            }
+        } else {
+            // alarm or timer: its own actions as wide pills (snooze, stop)
+            TextPaint bp = Draw.text(Fonts.get(getContext(), Fonts.TEXT_BOLD), 16 * dp, Palette.alpha(0xFFFFFFFF, k));
+            bp.setTextAlign(Paint.Align.CENTER);
+            float bh = 56 * dp;
+            String nl = u.noLabel != null ? u.noLabel : getContext().getString(R.string.call_dismiss);
+            String yl = u.yesLabel != null ? u.yesLabel : getContext().getString(R.string.call_dismiss);
+            float bw = Math.min(w * 0.32f, Math.max(bp.measureText(nl), u.yes != null ? bp.measureText(yl) : 0) + 64 * dp);
+            if (u.no != null) {
+                float x = u.yes != null ? w / 2 - bw / 2 - 8 * dp : w / 2;
+                uNo.set(x - bw / 2, by - bh / 2, x + bw / 2, by + bh / 2);
+                c.drawRoundRect(uNo, bh / 2, bh / 2, Draw.fill(Palette.alpha(0xFF2C2A34, k)));
+                c.drawText(Draw.ellipsize(bp, nl, bw - 24 * dp), x, by + 5.5f * dp, bp);
+            }
+            if (u.yes != null) {
+                float x = u.no != null ? w / 2 + bw / 2 + 8 * dp : w / 2;
+                uYes.set(x - bw / 2, by - bh / 2, x + bw / 2, by + bh / 2);
+                c.drawRoundRect(uYes, bh / 2, bh / 2, Draw.fill(Palette.alpha(env.p.a1, k)));
+                bp.setColor(Palette.alpha(0xFF14111F, k));
+                c.drawText(Draw.ellipsize(bp, yl, bw - 24 * dp), x, by + 5.5f * dp, bp);
+            }
+            if (u.no == null && u.yes == null) {
+                c.drawText(getContext().getString(R.string.call_open), w / 2, by + 5 * dp, lp);
+            }
+        }
+    }
+
+    /** Phone handset: a thick arc with rounded ends; angle 135 turns it into "hang up". */
+    private static void handset(Canvas c, float cx, float cy, float s, float angle, int color) {
+        c.save();
+        c.rotate(angle - 45, cx, cy);
+        Paint st = Draw.stroke(color, s * 0.2f);
+        st.setStrokeCap(Paint.Cap.ROUND);
+        Draw.tmp.set(cx - s * 0.36f, cy - s * 0.36f, cx + s * 0.36f, cy + s * 0.36f);
+        c.drawArc(Draw.tmp, 100, 160, false, st);
+        Paint f = Draw.fill(color);
+        float er = s * 0.15f;
+        c.drawCircle(Draw.px(cx, s * 0.36f, 100 + 90), Draw.py(cy, s * 0.36f, 100 + 90), er, f);
+        c.drawCircle(Draw.px(cx, s * 0.36f, 260 + 90), Draw.py(cy, s * 0.36f, 260 + 90), er, f);
+        c.restore();
+    }
+
+    /** Simple bell for alarms and timers. */
+    private static void bell(Canvas c, float cx, float cy, float s, int color) {
+        android.graphics.Path p = Draw.p();
+        p.moveTo(cx - s * 0.32f, cy + s * 0.2f);
+        p.quadTo(cx - s * 0.3f, cy - s * 0.36f, cx, cy - s * 0.36f);
+        p.quadTo(cx + s * 0.3f, cy - s * 0.36f, cx + s * 0.32f, cy + s * 0.2f);
+        p.lineTo(cx + s * 0.38f, cy + s * 0.26f);
+        p.lineTo(cx - s * 0.38f, cy + s * 0.26f);
+        p.close();
+        c.drawPath(p, Draw.fill(color));
+        c.drawCircle(cx, cy + s * 0.36f, s * 0.07f, Draw.fill(color));
+    }
+
+    private void tapUrgent(float x, float y) {
+        Hub.Urgent u = hub.urgent;
+        if (u == null) return;
+        float pad = 10 * env.dp;
+        RectF yes = new RectF(uYes), no = new RectF(uNo);
+        yes.inset(-pad, -pad);
+        no.inset(-pad, -pad);
+        if (!uYes.isEmpty() && yes.contains(x, y)) {
+            send(u.yes);
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        } else if (!uNo.isEmpty() && no.contains(x, y)) {
+            send(u.no);
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        } else if (uBody.contains(x, y)) {
+            send(u.open);
+        }
     }
 
     // ------------------------------------------------------------------ notification strip
@@ -1027,6 +1242,8 @@ public class StandbyRoot extends View {
         for (Face f : visibleFaces) t = Math.min(t, f.tick(env));
         if (overlayAnim != null) t = Face.TICK_FRAME;
         if (hub.ua.alert && !preview) t = Math.min(t, 1000);
+        if (hub.call != null && !preview) t = Math.min(t, 1000);
+        if (urgentProgress() > 0) t = Face.TICK_FRAME;
         if (sunrise > 0) t = Math.min(t, 10_000);
         if (stripAnimating()) t = Face.TICK_FRAME;
         if (hub.bannerAt != 0) {
@@ -1096,6 +1313,13 @@ public class StandbyRoot extends View {
     }
 
     private boolean touch(MotionEvent e) {
+        if (urgentProgress() > 0) {
+            // the call card takes every touch; nothing underneath moves
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP
+                    && Math.abs(e.getX() - downX) < slop * 2 && Math.abs(e.getY() - downY) < slop * 2) tapUrgent(e.getX(), e.getY());
+            return true;
+        }
         gestures.onTouchEvent(e);
         if (velocity == null) velocity = VelocityTracker.obtain();
         velocity.addMovement(e);
@@ -1236,6 +1460,14 @@ public class StandbyRoot extends View {
     }
 
     private void onTap(float x, float y) {
+        if (!callRect.isEmpty() && hub.call != null) {
+            RectF cr = new RectF(callRect);
+            cr.inset(-8 * env.dp, -8 * env.dp);
+            if (cr.contains(x, y)) {
+                send(hub.call.open);
+                return;
+            }
+        }
         if (!bannerRect.isEmpty() && bannerRect.contains(x, y) && hub.banner != null) {
             Hub.NotifItem it = hub.banner;
             RectF cl = new RectF(bClose); cl.inset(-8 * env.dp, -8 * env.dp);

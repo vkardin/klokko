@@ -38,6 +38,7 @@ public class NoctaListener extends NotificationListenerService {
         instance = this;
         // restore Do not disturb if the app was closed while it was on
         if (!StandbyActivity.visible && Prefs.bool(this, "quiet_set", false)) quiet(false);
+        else if (!StandbyActivity.visible) try { restorePolicy(this); } catch (RuntimeException ignored) {}
         Hub hub = Hub.get(this);
         hub.listenerConnected = true;
         hub.media.retry();
@@ -105,13 +106,18 @@ public class NoctaListener extends NotificationListenerService {
         }
     }
 
-    /** Quiet mode while Klokko is on screen, so system pop-ups do not cover it. Restored on exit. */
+    /**
+     * Quiet mode while Klokko is on screen, so system pop-ups do not cover it. Restored on exit.
+     * Calls from anyone, repeat callers and alarms always get through: the priority rules are widened
+     * for that time and put back afterwards. Without access to them quiet mode is not used at all,
+     * because a missed call is worse than a pop-up.
+     */
     static void quiet(boolean on) {
         NoctaListener l = instance;
         if (l == null) return;
         try {
             if (on) {
-                if (l.getCurrentInterruptionFilter() == INTERRUPTION_FILTER_ALL) {
+                if (l.getCurrentInterruptionFilter() == INTERRUPTION_FILTER_ALL && openForCalls(l)) {
                     l.requestInterruptionFilter(INTERRUPTION_FILTER_PRIORITY);
                     quietSet = true;
                     Prefs.get(l).edit().putBoolean("quiet_set", true).apply();
@@ -121,12 +127,124 @@ public class NoctaListener extends NotificationListenerService {
                 if (l.getCurrentInterruptionFilter() == INTERRUPTION_FILTER_PRIORITY) l.requestInterruptionFilter(INTERRUPTION_FILTER_ALL);
                 quietSet = false;
                 Prefs.get(l).edit().putBoolean("quiet_set", false).apply();
+                restorePolicy(l);
             }
         } catch (RuntimeException ignored) {
         }
     }
 
+    /** Lets every call, repeat callers and alarms through priority mode; saves the user's rules first. */
+    private static boolean openForCalls(Context c) {
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        if (nm == null || !nm.isNotificationPolicyAccessGranted()) return false;
+        android.app.NotificationManager.Policy old = nm.getNotificationPolicy();
+        if (old == null) return false;
+        int need = android.app.NotificationManager.Policy.PRIORITY_CATEGORY_CALLS
+                | android.app.NotificationManager.Policy.PRIORITY_CATEGORY_REPEAT_CALLERS
+                | android.app.NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS;
+        if ((old.priorityCategories & need) == need
+                && old.priorityCallSenders == android.app.NotificationManager.Policy.PRIORITY_SENDERS_ANY) return true;
+        android.content.SharedPreferences.Editor e = Prefs.get(c).edit()
+                .putBoolean("dnd_saved", true)
+                .putInt("dnd_cats", old.priorityCategories)
+                .putInt("dnd_calls", old.priorityCallSenders)
+                .putInt("dnd_msgs", old.priorityMessageSenders)
+                .putInt("dnd_fx", old.suppressedVisualEffects);
+        if (android.os.Build.VERSION.SDK_INT >= 30) e.putInt("dnd_conv", old.priorityConversationSenders);
+        e.commit();
+        nm.setNotificationPolicy(policy(old.priorityCategories | need, android.app.NotificationManager.Policy.PRIORITY_SENDERS_ANY,
+                old.priorityMessageSenders, old.suppressedVisualEffects,
+                android.os.Build.VERSION.SDK_INT >= 30 ? old.priorityConversationSenders : 0));
+        return true;
+    }
+
+    private static void restorePolicy(Context c) {
+        android.content.SharedPreferences p = Prefs.get(c);
+        if (!p.getBoolean("dnd_saved", false)) return;
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        if (nm == null || !nm.isNotificationPolicyAccessGranted()) return;
+        nm.setNotificationPolicy(policy(p.getInt("dnd_cats", 0), p.getInt("dnd_calls", 0), p.getInt("dnd_msgs", 0),
+                p.getInt("dnd_fx", 0), p.getInt("dnd_conv", 0)));
+        p.edit().putBoolean("dnd_saved", false).apply();
+    }
+
+    private static android.app.NotificationManager.Policy policy(int cats, int calls, int msgs, int fx, int conv) {
+        if (android.os.Build.VERSION.SDK_INT >= 30) return new android.app.NotificationManager.Policy(cats, calls, msgs, fx, conv);
+        return new android.app.NotificationManager.Policy(cats, calls, msgs, fx);
+    }
+
     @Override public void onNotificationRemoved(StatusBarNotification sbn) { refresh(); }
+
+    /** 1 = incoming call, 2 = ringing alarm or timer, 3 = call in progress, 0 = anything else. */
+    @SuppressWarnings("deprecation")
+    static int urgentKind(Notification n) {
+        Bundle x = n.extras;
+        if (Notification.CATEGORY_CALL.equals(n.category)) {
+            int type = x != null ? x.getInt("android.callType", 0) : 0;   // Notification.CallStyle: 1 incoming, 2 ongoing, 3 screening
+            if (type == 1 || type == 3) return 1;
+            if (type == 2) return 3;
+            if (n.fullScreenIntent != null) return 1;
+            return (n.flags & Notification.FLAG_ONGOING_EVENT) != 0 ? 3 : 0;
+        }
+        if (Notification.CATEGORY_ALARM.equals(n.category) && n.fullScreenIntent != null
+                && (n.flags & Notification.FLAG_ONGOING_EVENT) != 0) return 2;
+        return 0;
+    }
+
+    @SuppressWarnings("deprecation")
+    private Hub.Urgent urgent(StatusBarNotification s, int kind) {
+        Notification n = s.getNotification();
+        Bundle x = n.extras != null ? n.extras : new Bundle();
+        Hub.Urgent u = new Hub.Urgent();
+        u.kind = kind;
+        u.key = s.getKey();
+        u.pkg = s.getPackageName();
+        u.when = n.when != 0 ? n.when : s.getPostTime();
+        CharSequence title = x.getCharSequence(Notification.EXTRA_TITLE);
+        CharSequence text = x.getCharSequence(Notification.EXTRA_TEXT);
+        Object person = x.getParcelable("android.callPerson");
+        if (person instanceof android.app.Person && ((android.app.Person) person).getName() != null) {
+            title = ((android.app.Person) person).getName();
+            android.graphics.drawable.Icon pi = ((android.app.Person) person).getIcon();
+            if (pi != null) try { u.avatar = pi.loadDrawable(this); } catch (RuntimeException ignored) {}
+        }
+        if (u.avatar == null && n.getLargeIcon() != null) {
+            try { u.avatar = n.getLargeIcon().loadDrawable(this); } catch (RuntimeException ignored) {}
+        }
+        u.title = title == null ? "" : title.toString();
+        u.text = text == null ? "" : text.toString().replace('\n', ' ');
+        try {
+            PackageManager pm = getPackageManager();
+            u.app = pm.getApplicationLabel(pm.getApplicationInfo(u.pkg, 0)).toString();
+        } catch (Exception e) {
+            u.app = u.pkg;
+        }
+        u.open = n.fullScreenIntent != null && kind != Hub.Urgent.CALL ? n.fullScreenIntent : n.contentIntent;
+        if (kind == Hub.Urgent.CALL && n.fullScreenIntent != null) u.open = n.fullScreenIntent;
+        if (kind == Hub.Urgent.CALL) {
+            Object yes = x.getParcelable("android.answerIntent");
+            Object no = x.getParcelable("android.declineIntent");
+            if (no == null) no = x.getParcelable("android.hangUpIntent");
+            if (yes instanceof android.app.PendingIntent) u.yes = (android.app.PendingIntent) yes;
+            if (no instanceof android.app.PendingIntent) u.no = (android.app.PendingIntent) no;
+        }
+        Notification.Action[] acts = n.actions;
+        if (acts != null && acts.length > 0) {
+            if (kind == Hub.Urgent.CALL) {
+                // CallStyle puts decline (or hang up) first and answer last
+                if (u.no == null) u.no = acts[0].actionIntent;
+                if (u.yes == null && acts.length > 1) u.yes = acts[acts.length - 1].actionIntent;
+            } else {
+                u.no = acts[0].actionIntent;
+                u.noLabel = acts[0].title == null ? null : acts[0].title.toString();
+                if (acts.length > 1) {
+                    u.yes = acts[1].actionIntent;
+                    u.yesLabel = acts[1].title == null ? null : acts[1].title.toString();
+                }
+            }
+        }
+        return u;
+    }
 
     private void refresh() {
         StatusBarNotification[] all;
@@ -139,6 +257,7 @@ public class NoctaListener extends NotificationListenerService {
         List<Hub.NotifItem> out = new ArrayList<>();
         List<Hub.Delivery> deliveries = new ArrayList<>();
         List<android.media.session.MediaSession.Token> tokens = new ArrayList<>();
+        Hub.Urgent urgent = null, call = null;
         PackageManager pm = getPackageManager();
         boolean anyLive = Prefs.bool(this, Prefs.DELIVERY_ANY, false);
         for (StatusBarNotification s : all) {
@@ -148,6 +267,12 @@ public class NoctaListener extends NotificationListenerService {
                 if (tok instanceof android.media.session.MediaSession.Token) tokens.add((android.media.session.MediaSession.Token) tok);
                 Hub.Delivery d = Hub.Delivery.from(this, s, anyLive);
                 if (d != null) deliveries.add(d);
+            }
+            if (!getPackageName().equals(s.getPackageName())) {
+                int kind = urgentKind(n);
+                if (kind == 1 && urgent == null) urgent = urgent(s, Hub.Urgent.CALL);
+                else if (kind == 2 && urgent == null) urgent = urgent(s, Hub.Urgent.ALARM);
+                else if (kind == 3 && call == null) call = urgent(s, Hub.Urgent.CALL);
             }
             if (s.isOngoing() || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
             if (getPackageName().equals(s.getPackageName())) continue;
@@ -195,6 +320,10 @@ public class NoctaListener extends NotificationListenerService {
         hub.notifs.addAll(out);
         Collections.sort(deliveries, (a, b) -> Long.compare(b.when, a.when));
         hub.setDeliveries(deliveries);
+        if (urgent != null && hub.urgent != null && urgent.key.equals(hub.urgent.key)) urgent.seenAt = hub.urgent.seenAt;
+        else if (urgent != null) urgent.seenAt = android.os.SystemClock.uptimeMillis();
+        hub.urgent = urgent;
+        hub.call = urgent != null && urgent.kind == Hub.Urgent.CALL ? null : call;
         hub.media.fromTokens(tokens);
         hub.changed();
     }

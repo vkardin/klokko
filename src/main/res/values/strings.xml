@@ -435,4 +435,10 @@
     <string name="opt_upd_auto_sub">Twice a day at most, from GitHub. Nothing installs without you</string>
     <string name="opt_strip">Notification icons</string>
     <string name="opt_strip_sub">Small app icons at the bottom while notifications are waiting. Tap one to read it</string>
+    <string name="call_incoming">Incoming call</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_dismiss">Dismiss</string>
+    <string name="call_open">Tap to open</string>
+    <string name="call_ongoing">Call</string>
 </resources>
