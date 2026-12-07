@@ -5,6 +5,8 @@
 - New option **Auto start → Only on a wireless charger**. With it on, Klokko opens by itself only
   on MagSafe and other wireless stands; on a cable the phone locks and sleeps as usual, and the
   screen saver steps aside too. You can still open Klokko by hand from the app or the tile.
+- Klokko is now signed with a new key. Uninstall the old Klokko before installing 2.3.0 and set
+  it up again; settings cannot move over from 2.2.x or from the old Nocta app.
 
 ## 2.2.1
 
