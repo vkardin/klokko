@@ -41,9 +41,20 @@ public class ChargeWatcher extends Service {
         return Math.round(b.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) * 100f / Math.max(1, b.getIntExtra(BatteryManager.EXTRA_SCALE, 100)));
     }
 
+    /** "While charging" mode with "only on a wireless charger" on. */
+    static boolean wirelessOnly(Context c) {
+        return "charging".equals(mode(c)) && Prefs.bool(c, Prefs.WIRELESS_ONLY, false);
+    }
+
+    /** Charging, but over a cable while only the wireless charger should open Klokko. */
+    static boolean cableBlocked(Context c) {
+        int p = plugged(c);
+        return p != 0 && p != BatteryManager.BATTERY_PLUGGED_WIRELESS && wirelessOnly(c);
+    }
+
     /** Whether the standby screen should open right now. */
     static boolean wanted(Context c) {
-        if (charging(c)) return enabled(c);
+        if (charging(c)) return enabled(c) && !cableBlocked(c);
         return "always".equals(mode(c)) && level(c) >= Prefs.integer(c, Prefs.AOD_MIN_BATTERY, 20);
     }
 
@@ -61,9 +72,12 @@ public class ChargeWatcher extends Service {
         }
     }
 
-    static boolean charging(Context c) {
+    static boolean charging(Context c) { return plugged(c) != 0; }
+
+    /** BatteryManager.BATTERY_PLUGGED_* of the current power source, 0 on battery. */
+    static int plugged(Context c) {
         Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        return b != null && b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        return b == null ? 0 : b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
     }
 
     static void channels(Context c) {

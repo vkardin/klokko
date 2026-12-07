@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0
+
+- New option **Auto start → Only on a wireless charger**. With it on, Klokko opens by itself only
+  on MagSafe and other wireless stands; on a cable the phone locks and sleeps as usual, and the
+  screen saver steps aside too. You can still open Klokko by hand from the app or the tile.
+
 ## 2.2.1
 
 - Air raid alerts come from siren.pp.ua, down to districts and communities. A region turns red

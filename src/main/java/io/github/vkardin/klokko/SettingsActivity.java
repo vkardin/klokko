@@ -463,6 +463,10 @@ public class SettingsActivity extends Activity {
             card.addView(ui.divider());
             card.addView(switchRow(getString(R.string.opt_close_unplug), getString(R.string.opt_close_unplug_sub), Prefs.CLOSE_UNPLUG, true));
         }
+        if ("charging".equals(mode)) {
+            card.addView(ui.divider());
+            card.addView(switchRow(getString(R.string.opt_wireless_only), getString(R.string.opt_wireless_only_sub), Prefs.WIRELESS_ONLY, false));
+        }
         if ("always".equals(mode)) {
             card.addView(ui.divider());
             card.addView(sliderRow(getString(R.string.aod_min_battery), Prefs.AOD_MIN_BATTERY, 5, 80, 20, v -> v + "%"));

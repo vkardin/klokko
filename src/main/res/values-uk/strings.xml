@@ -168,6 +168,8 @@
     <string name="perm_fsi_sub">Дозволяє Klokko самій вмикати екран</string>
     <string name="opt_close_unplug">Закривати при відключенні зарядки</string>
     <string name="opt_close_unplug_sub">Повернення до екрана блокування, коли берете телефон</string>
+    <string name="opt_wireless_only">Лише на бездротовій зарядці</string>
+    <string name="opt_wireless_only_sub">Відкривати на MagSafe та інших бездротових підставках, дріт не враховується</string>
     <string name="aod_min_battery">Не нижче заряду</string>
     <string name="aod_timeout">На батареї вимикати через</string>
     <string name="aod_timeout_sub">Дотик поверне екран</string>

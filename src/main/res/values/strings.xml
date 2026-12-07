@@ -169,6 +169,8 @@
     <string name="perm_fsi_sub">Lets Klokko turn the screen on by itself</string>
     <string name="opt_close_unplug">Close when unplugged</string>
     <string name="opt_close_unplug_sub">Back to the lock screen when you take the phone</string>
+    <string name="opt_wireless_only">Only on a wireless charger</string>
+    <string name="opt_wireless_only_sub">Open on MagSafe and other wireless stands; a cable does not count</string>
     <string name="aod_min_battery">Not below</string>
     <string name="aod_timeout">On battery, turn off after</string>
     <string name="aod_timeout_sub">A tap brings it back</string>

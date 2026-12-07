@@ -48,6 +48,7 @@ final class Prefs {
     static final String AUTOSTART = "autostart";
     static final String CLOSE_UNPLUG = "close_unplug";
     static final String LAUNCH_MODE = "launch_mode";    // charging | always | off
+    static final String WIRELESS_ONLY = "wireless_only"; // "charging" mode: open only on a wireless charger
     static final String AOD_MIN_BATTERY = "aod_min_battery";
     static final String AOD_TIMEOUT = "aod_timeout";    // minutes on battery, 0 = never
     static final String AOD_POCKET = "aod_pocket";

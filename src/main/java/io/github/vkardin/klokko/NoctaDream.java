@@ -10,6 +10,11 @@ public class NoctaDream extends DreamService implements StandbyRoot.Host {
 
     @Override public void onAttachedToWindow() {
         super.onAttachedToWindow();
+        // "only on a wireless charger": a cable does not count, let the phone sleep as usual
+        if (ChargeWatcher.cableBlocked(this)) {
+            finish();
+            return;
+        }
         setInteractive(true);
         setFullscreen(true);
         root = new StandbyRoot(this);
@@ -36,6 +41,7 @@ public class NoctaDream extends DreamService implements StandbyRoot.Host {
 
     @Override public void onDreamingStarted() {
         super.onDreamingStarted();
+        if (root == null) return;
         if (Prefs.bool(this, Prefs.QUIET, true)) NoctaListener.quiet(true);
         if (root != null) root.resume();
     }
