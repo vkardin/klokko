@@ -50,19 +50,36 @@ public class NoctaListener extends NotificationListenerService {
         Hub hub = Hub.get(this);
         hub.listenerConnected = false;
         hub.notifs.clear();
+        // nothing can tell us any more when these end, so they must not hang on screen
+        hub.urgent = null;
+        hub.call = null;
+        if (hub.banner != null && hub.banner.page == null) { hub.banner = null; hub.bannerAt = 0; }
+        recheck.removeCallbacksAndMessages(null);
         hub.changed();
     }
 
     static NoctaListener instance;
     private static boolean quietSet;
 
+    /** Re-reads the list while a call or alarm is shown, so a stale one does not stay on screen. */
+    private final android.os.Handler recheck = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable recheckRun = this::refresh;
+
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
-        refresh();
         Hub hub = Hub.get(this);
+        String before = null;
+        for (Hub.NotifItem it : hub.notifs) if (it.key.equals(sbn.getKey())) { before = it.title + "\u0000" + it.text; break; }
+        refresh();
+        Notification n = sbn.getNotification();
+        // an update of something already shown: only a real change of text, and not one the app marked as quiet
+        if (before != null && ((n.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0)) return;
+        // silent and minimised notifications go to the strip but do not pop up
+        if (importance(sbn.getKey()) < android.app.NotificationManager.IMPORTANCE_DEFAULT) return;
+        // re-posted old notifications (app restart, sync) are not news
+        if (System.currentTimeMillis() - sbn.getPostTime() > 2 * 60_000L) return;
         for (Hub.NotifItem it : hub.notifs) {
             if (it.key.equals(sbn.getKey())) {
-                // ignore silent updates of the same message
-                if (hub.banner != null && it.key.equals(hub.banner.key) && it.text.equals(hub.banner.text)) break;
+                if (before != null && before.equals(it.title + "\u0000" + it.text)) break;
                 hub.banner = it;
                 hub.bannerAt = android.os.SystemClock.uptimeMillis();
                 if (quietSet && Prefs.bool(this, Prefs.VIBRATE, true)) buzz();
@@ -175,19 +192,43 @@ public class NoctaListener extends NotificationListenerService {
 
     @Override public void onNotificationRemoved(StatusBarNotification sbn) { refresh(); }
 
-    /** 1 = incoming call, 2 = ringing alarm or timer, 3 = call in progress, 0 = anything else. */
+    private int importance(String key) {
+        try {
+            RankingMap rm = getCurrentRanking();
+            Ranking r = new Ranking();
+            if (rm != null && rm.getRanking(key, r)) return r.getImportance();
+        } catch (RuntimeException ignored) {}
+        return android.app.NotificationManager.IMPORTANCE_DEFAULT;
+    }
+
+    static int audioMode(Context c) {
+        android.media.AudioManager am = c.getSystemService(android.media.AudioManager.class);
+        return am != null ? am.getMode() : android.media.AudioManager.MODE_NORMAL;
+    }
+
+    /**
+     * 1 = incoming call, 2 = ringing alarm or timer, 3 = call in progress, 0 = anything else.
+     * Messengers often leave their call notification behind (with its full-screen intent) after the
+     * call, so anything that does not say exactly what it is must agree with the phone's audio mode.
+     */
     @SuppressWarnings("deprecation")
-    static int urgentKind(Notification n) {
+    static int urgentKind(Notification n, long postTime, int mode) {
         Bundle x = n.extras;
+        long age = System.currentTimeMillis() - postTime;
+        boolean ringing = mode == android.media.AudioManager.MODE_RINGTONE || mode == 4 /* MODE_CALL_SCREENING */;
+        boolean talking = mode == android.media.AudioManager.MODE_IN_CALL || mode == android.media.AudioManager.MODE_IN_COMMUNICATION;
+        boolean ongoing = (n.flags & Notification.FLAG_ONGOING_EVENT) != 0;
         if (Notification.CATEGORY_CALL.equals(n.category)) {
             int type = x != null ? x.getInt("android.callType", 0) : 0;   // Notification.CallStyle: 1 incoming, 2 ongoing, 3 screening
-            if (type == 1 || type == 3) return 1;
-            if (type == 2) return 3;
-            if (n.fullScreenIntent != null) return 1;
-            return (n.flags & Notification.FLAG_ONGOING_EVENT) != 0 ? 3 : 0;
+            // no phone rings for minutes: an old "incoming" card is left over
+            if (type == 1 || type == 3) return ringing || age < 3 * 60_000L ? 1 : talking && ongoing ? 3 : 0;
+            if (type == 2) return talking || age < 15_000L ? 3 : 0;
+            if (n.fullScreenIntent != null && (ringing || (!talking && age < 60_000L))) return 1;
+            return ongoing && talking ? 3 : 0;
         }
-        if (Notification.CATEGORY_ALARM.equals(n.category) && n.fullScreenIntent != null
-                && (n.flags & Notification.FLAG_ONGOING_EVENT) != 0) return 2;
+        if (Notification.CATEGORY_ALARM.equals(n.category) && n.fullScreenIntent != null && ongoing
+                && !(x != null && x.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false))   // a timer still counting
+                && age < 20 * 60_000L) return 2;
         return 0;
     }
 
@@ -260,6 +301,7 @@ public class NoctaListener extends NotificationListenerService {
         Hub.Urgent urgent = null, call = null;
         PackageManager pm = getPackageManager();
         boolean anyLive = Prefs.bool(this, Prefs.DELIVERY_ANY, false);
+        int mode = audioMode(this);
         for (StatusBarNotification s : all) {
             Notification n = s.getNotification();
             if (n.extras != null) {
@@ -269,7 +311,7 @@ public class NoctaListener extends NotificationListenerService {
                 if (d != null) deliveries.add(d);
             }
             if (!getPackageName().equals(s.getPackageName())) {
-                int kind = urgentKind(n);
+                int kind = urgentKind(n, s.getPostTime(), mode);
                 if (kind == 1 && urgent == null) urgent = urgent(s, Hub.Urgent.CALL);
                 else if (kind == 2 && urgent == null) urgent = urgent(s, Hub.Urgent.ALARM);
                 else if (kind == 3 && call == null) call = urgent(s, Hub.Urgent.CALL);
@@ -280,6 +322,7 @@ public class NoctaListener extends NotificationListenerService {
             Bundle x = n.extras;
             if (x == null) continue;
             if (x.containsKey(Notification.EXTRA_MEDIA_SESSION)) continue;
+            if (importance(s.getKey()) <= android.app.NotificationManager.IMPORTANCE_MIN) continue;
             CharSequence title = x.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence text = x.getCharSequence(Notification.EXTRA_TEXT);
             if (title == null && text == null) continue;
@@ -329,7 +372,15 @@ public class NoctaListener extends NotificationListenerService {
         else if (urgent != null) urgent.seenAt = android.os.SystemClock.uptimeMillis();
         hub.urgent = urgent;
         hub.call = urgent != null && urgent.kind == Hub.Urgent.CALL ? null : call;
+        // the banner goes as soon as its notification is read, swiped or answered elsewhere
+        if (hub.banner != null && hub.banner.page == null) {
+            boolean still = false;
+            for (Hub.NotifItem it : out) if (it.key.equals(hub.banner.key)) { still = true; break; }
+            if (!still) { hub.banner = null; hub.bannerAt = 0; }
+        }
         hub.media.fromTokens(tokens);
+        recheck.removeCallbacks(recheckRun);
+        if (hub.urgent != null || hub.call != null) recheck.postDelayed(recheckRun, 3000);
         hub.changed();
     }
 }

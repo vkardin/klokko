@@ -260,7 +260,8 @@ final class Hub {
     /** Order status read from a delivery or taxi app notification. */
     static final class Delivery {
         static final String[] APPS = {"glovo", "bolt", "mtakso", "wolt", "uber", "uklon", "rocket", "novaposhta", "meest",
-                "ukrposhta", "zakaz", "silpo", "atb", "foodtech", "eats", "yandex", "deliveroo", "justeat", "doordash", "rozetka"};
+                "ukrposhta", "zakaz", "silpo", "atb", "foodtech", "eats", "eda", "lavka", "yango", "taxi", "deliveroo", "justeat",
+                "doordash", "rozetka"};
         static final String[] TAXI = {"uber", "bolt", "mtakso", "uklon", "taxi", "lyft", "freenow", "cabify", "ontaxi"};
         static final String[] NAV = {"com.google.android.apps.maps", "com.waze", "ru.yandex.yandexnavi", "ru.yandex.yandexmaps",
                 "net.osmand", "app.organicmaps", "com.mapswithme", "com.here.app", "com.sygic", "com.citymapper", "com.tomtom"};
@@ -284,9 +285,44 @@ final class Hub {
         android.graphics.Bitmap picture;
         android.app.PendingIntent open;
 
+        /** Long names anywhere in the package, short ones only at the start of a part (so "atb" is not "combatbook"). */
         static boolean isDeliveryApp(String pkg) {
             String p = pkg.toLowerCase();
-            for (String a : APPS) if (p.contains(a)) return true;
+            if (p.startsWith("chat.rocket")) return false;
+            String[] parts = p.split("[._]");
+            for (String a : APPS) {
+                if (a.length() >= 5) { if (p.contains(a)) return true; continue; }
+                for (String part : parts) if (part.startsWith(a)) return true;
+            }
+            return false;
+        }
+
+        /** Sales, discounts and news from a shop or taxi app, not an order. */
+        static boolean isPromo(android.app.Notification n, String all) {
+            if ("promo".equals(n.category) || "recommendation".equals(n.category) || "social".equals(n.category)) return true;
+            if (android.os.Build.VERSION.SDK_INT >= 26 && n.getChannelId() != null) {
+                String ch = n.getChannelId().toLowerCase();
+                String[] bad = {"promo", "marketing", "advert", "offer", "news", "sale", "campaign", "discount", "recommend", "digest"};
+                for (String b : bad) if (ch.contains(b)) return true;
+            }
+            String[] k = {"знижк", "скидк", "розпродаж", "распродаж", "промокод", "promo", "купон", "coupon",
+                    "кешбек", "кэшбэк", "cashback", "sale", "discount", "black friday", "тільки сьогодні", "только сегодня",
+                    "вигідн", "выгодн", "даруємо", "дарим", "подарун", "подарок", "новинк", "спецпропозиц", "спецпредлож",
+                    "встигніть", "успейте", "безкоштовна доставка", "бесплатная доставка", "free delivery", "off your"};
+            for (String s : k) if (all.contains(s)) return true;
+            // "акція", but not "транзакція"
+            if (java.util.regex.Pattern.compile("(^|[^а-яёіїєґ'’ʼ])акц[іи]").matcher(all).find()) return true;
+            return java.util.regex.Pattern.compile("[-−–]\\s?\\d{1,2}\\s?%|\\d{1,2}\\s?%\\s*(off|знижк|скидк)").matcher(all).find();
+        }
+
+        /** Words that only an actual order, parcel or ride uses. */
+        static boolean isOrder(String all) {
+            String[] k = {"замовлен", "заказ", "order", "кур'єр", "курʼєр", "кур’єр", "курьер", "courier", "водій", "водитель",
+                    "driver", "в дорозі", "в пути", "on the way", "прибуд", "приїде", "приедет", "arriv", "підтвердж",
+                    "подтвержд", "confirmed", "готуєть", "готовит", "prepar", "забрав", "забрал", "picked up", "посилк", "посылк",
+                    "parcel", "package", "відправлен", "отправлен", "ттн", "відділен", "отделени", "поштомат", "почтомат",
+                    "ready for pickup", "поїздк", "поездк", "your trip", "your ride", "доставля", "доставим", "доставимо"};
+            for (String s : k) if (all.contains(s)) return true;
             return false;
         }
 
@@ -323,6 +359,13 @@ final class Hub {
             CharSequence tx = x.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT);
             if (tx == null) tx = x.getCharSequence(android.app.Notification.EXTRA_TEXT);
             if (t == null && tx == null) return null;
+            if (!nav && !promoted) {
+                // a shop or taxi app sends sales too: it must look like an order, and not like an advert
+                CharSequence sb = x.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT);
+                String all = ((t == null ? "" : t) + " " + (tx == null ? "" : tx) + " " + (sb == null ? "" : sb)).toLowerCase();
+                if (isPromo(n, all)) return null;
+                if (!s.isOngoing() && !hasProgress && !isOrder(all)) return null;
+            }
             Delivery d = new Delivery();
             d.key = s.getKey();
             d.pkg = s.getPackageName();

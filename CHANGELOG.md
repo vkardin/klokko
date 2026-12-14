@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.0.1
+
+- **Calls no longer hang on screen.** Messengers often leave their call notification behind after
+  the call ends; Klokko used to keep showing the incoming call card or the green pill because of
+  it. Now a call is shown only while the phone is really ringing or talking, and Klokko checks it
+  again every few seconds until it is gone.
+- Alarms: a running timer or a snoozed alarm is no longer taken for a ringing one.
+- **Notification cards leave with the notification.** Once it is read, swiped away or answered on
+  another device, the card at the top goes at once instead of staying for its full time.
+- Silent and minimised notifications, and quiet updates of ones already shown (counters, "3 new
+  messages"), no longer pop up a card. Minimised ones are left out of the icon row too.
+- **Sales are not orders.** Discounts, promo codes and news from Rozetka, Bolt, Glovo and other
+  shop or taxi apps no longer show up as a delivery on **On the way**. An app's notification
+  counts only when it looks like an order, a parcel or a ride.
+- Yandex apps other than taxi and food, and Rocket.Chat, are no longer taken for delivery apps.
+
 ## 3.0.0
 
 - **Arrange the screen yourself.** Long press the widgets page and it turns into an editor: drag
