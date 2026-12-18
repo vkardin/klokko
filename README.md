@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/project-banner.svg" alt="Klokko by vkardin" width="100%">
+<img src=".github/assets/banner-en.png" alt="Klokko: A calm clock while your phone charges" width="100%">
 
 **A calm standby screen for Android while the phone is charging.**
 
