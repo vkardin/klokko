@@ -158,8 +158,8 @@ public class SettingsActivity extends Activity {
         actions.addView(gap, ui.lp(ui.px(10), 1));
         actions.addView(ui.button(getString(R.string.set_screensaver), false, v -> openDreamSettings()),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        actions.setPadding(0, ui.px(8), 0, 0);
-        list.addView(actions);
+        // one height for both, even when the second label takes two lines
+        list.addView(actions, ui.lpMargins(ViewGroup.LayoutParams.MATCH_PARENT, ui.px(62), 0, 8, 0, 0));
 
         if (category == null) {
             updBox = new LinearLayout(this);
@@ -228,6 +228,10 @@ public class SettingsActivity extends Activity {
             case "night": nightSection(); break;
             default: behaviour(); updates(); break;
         }
+        // the page is already called that: no second heading with the same words
+        String name = getString(title);
+        View first = list.getChildAt(1);
+        if (first instanceof TextView && name.contentEquals(((TextView) first).getText())) list.removeViewAt(1);
     }
 
     @SuppressWarnings("deprecation")
