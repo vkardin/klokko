@@ -21,7 +21,7 @@ adb("shell", "cmd", "locale", "set-app-locales", APP, "--locales", "ru")
 adb("shell", "am", "start", "-W", "-n", APP + "/.SettingsActivity"); time.sleep(10)
 shot("1-home")
 adb("shell", "input", "swipe", "500", "1700", "500", "500", "300"); time.sleep(2); shot("2-menu")
-for i, name in enumerate(sys.argv[3:] or ["Доступ", "Часы", "Вид", "Виджеты", "Ночь"]):
+for i, name in enumerate(sys.argv[3:] or ["Доступы", "Циферблаты", "Страницы", "Виджеты и", "Ночной"]):
     adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", APP + "/.SettingsActivity"); time.sleep(5)
     if tap(name): shot(f"{i + 3}-section")
 adb("shell", "am", "start", "-W", "-n", APP + "/.StandbyActivity"); time.sleep(8); shot("9-clock")
