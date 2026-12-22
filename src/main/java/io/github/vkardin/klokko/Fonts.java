@@ -16,6 +16,7 @@ final class Fonts {
     static final String SERIF = "serif";
     static final String SERIF_ITALIC = "serif_italic";
     static final String MONO = "mono";
+    static final String TITLE = "geologica_bold";
     static final String TEXT = "onest_400regular";
     static final String TEXT_MEDIUM = "onest_500medium";
     static final String TEXT_BOLD = "onest_700bold";

@@ -113,6 +113,9 @@ public class SettingsActivity extends Activity {
         list.removeAllViews();
         updBox = null;
         ui = new Ui(this, accent());
+        scroll.setBackgroundColor(Ui.BG);
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Ui.BG);
         previewEnv = new Env(this);
         previewEnv.hub = Hub.get(this);
         int side = ui.px(Math.min(28, getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density * 0.05f));
@@ -126,7 +129,7 @@ public class SettingsActivity extends Activity {
         // title
         LinearLayout head = ui.row();
         LinearLayout ht = ui.column();
-        ht.addView(ui.text(getString(R.string.app_name), 34, Fonts.WIDE_BOLD, Ui.TEXT));
+        ht.addView(ui.text(getString(R.string.app_name), 40, Fonts.TITLE, Ui.TEXT));
         TextView tag = ui.text(getString(R.string.tagline), 15, Fonts.TEXT, Ui.TEXT_DIM);
         tag.setPadding(ui.px(2), ui.px(2), 0, 0);
         ht.addView(tag);
@@ -138,9 +141,9 @@ public class SettingsActivity extends Activity {
         Ui.Aspect frame = new Ui.Aspect(this, 2.16f);
         hero = new StandbyRoot(this, true);
         frame.addView(hero, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        Ui.clip(frame, ui.px(26));
-        list.addView(frame);
-        TextView swipe = ui.text(getString(R.string.preview_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
+        // the clock itself is the main thing here: from edge to edge
+        list.addView(frame, ui.lpMargins(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, -side / ui.dp, 0, -side / ui.dp, 0));
+        TextView swipe = ui.text(getString(R.string.preview_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
         swipe.setGravity(Gravity.CENTER);
         swipe.setPadding(0, ui.px(10), 0, ui.px(6));
         list.addView(swipe);
@@ -182,10 +185,19 @@ public class SettingsActivity extends Activity {
             int title = getResources().getIdentifier(cat[1], "string", getPackageName());
             int sub = getResources().getIdentifier(cat[1] + "_sub", "string", getPackageName());
             TextView chev = ui.text("›", 22, Fonts.TEXT, Ui.TEXT_DIM);
-            card.addView(ui.item(getString(title), getString(sub), chev, v -> { category = cat[0]; build(); scroll.scrollTo(0, 0); }));
+            card.addView(menuItem(getString(title), getString(sub), chev, v -> { category = cat[0]; build(); scroll.scrollTo(0, 0); }));
         }
         list.addView(ui.header(getString(R.string.settings)));
         list.addView(card);
+    }
+
+    private View menuItem(String title, String sub, View end, View.OnClickListener click) {
+        LinearLayout r = ui.item(title, sub, end, click);
+        TextView t = (TextView) ((LinearLayout) r.getChildAt(0)).getChildAt(0);
+        t.setTextSize(20);
+        t.setTypeface(ui.tf(Fonts.TITLE));
+        t.setLetterSpacing(-0.02f);
+        return r;
     }
 
     private void openCategory(String id) {
@@ -197,7 +209,7 @@ public class SettingsActivity extends Activity {
         back.addView(arrow);
         int title = R.string.custom_faces;
         for (String[] c : CATS) if (c[0].equals(id)) title = getResources().getIdentifier(c[1], "string", getPackageName());
-        back.addView(ui.text(getString(title), 24, Fonts.WIDE_BOLD, Ui.TEXT));
+        back.addView(ui.text(getString(title), 28, Fonts.TITLE, Ui.TEXT));
         back.setPadding(ui.px(4), ui.px(10), 0, ui.px(6));
         back.setOnClickListener(v -> onBackPressed());
         list.addView(back);
@@ -334,8 +346,8 @@ public class SettingsActivity extends Activity {
         card.addView(ui.item(getString(R.string.u_district), dn.isEmpty() ? getString(R.string.u_district_any) : dn,
                 ui.smallButton(getString(R.string.change), v -> pickDistrict()), v -> pickDistrict()));
         card.addView(ui.divider());
-        TextView as = ui.text(getString(R.string.alert_style), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        as.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView as = ui.text(getString(R.string.alert_style), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        as.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(as);
         card.addView(choiceChips(Prefs.ALERT_STYLE, "pill", new String[]{"pill", "dot", "off"},
                 new String[]{getString(R.string.as_pill), getString(R.string.as_dot), getString(R.string.as_off)}, null));
@@ -369,8 +381,8 @@ public class SettingsActivity extends Activity {
         card.addView(ui.item(getString(R.string.u_outage_region), rname, ui.smallButton(getString(R.string.change), v -> pickOutageRegion()),
                 v -> pickOutageRegion()));
         card.addView(ui.divider());
-        TextView g = ui.text(getString(R.string.group), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        g.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView g = ui.text(getString(R.string.group), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        g.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(g);
         List<String> groups = new ArrayList<>(ua.groups);
         if (groups.isEmpty()) {
@@ -379,7 +391,7 @@ public class SettingsActivity extends Activity {
         card.addView(choiceChips(Prefs.OUTAGE_GROUP, "4.1", groups.toArray(new String[0]), groups.toArray(new String[0]),
                 () -> Hub.get(this).ua.refreshOutages(true)));
         TextView credit = ui.text(getString(R.string.u_credit), 12, Fonts.TEXT, Ui.TEXT_DIM);
-        credit.setPadding(ui.px(18), 0, ui.px(18), ui.px(14));
+        credit.setPadding(ui.px(4), 0, ui.px(4), ui.px(14));
         card.addView(credit);
         list.addView(card);
         if (ua.regions.isEmpty()) ua.refreshOutages(true);
@@ -462,8 +474,8 @@ public class SettingsActivity extends Activity {
     private void autostart() {
         list.addView(ui.header(getString(R.string.sec_autostart)));
         LinearLayout card = ui.card();
-        TextView sub = ui.text(getString(R.string.autostart_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        sub.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(10));
+        TextView sub = ui.text(getString(R.string.autostart_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        sub.setPadding(ui.px(4), ui.px(14), ui.px(4), ui.px(10));
         card.addView(sub);
         card.addView(choiceChips(Prefs.LAUNCH_MODE, "charging", new String[]{"charging", "always", "off"},
                 new String[]{getString(R.string.mode_charging), getString(R.string.mode_always), getString(R.string.mode_off)},
@@ -500,11 +512,11 @@ public class SettingsActivity extends Activity {
             card.addView(ui.divider());
             card.addView(sliderRow(getString(R.string.aod_min_battery), Prefs.AOD_MIN_BATTERY, 5, 80, 20, v -> v + "%"));
             card.addView(ui.divider());
-            TextView t = ui.text(getString(R.string.aod_timeout), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-            t.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(2));
+            TextView t = ui.text(getString(R.string.aod_timeout), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+            t.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(2));
             card.addView(t);
-            TextView ts = ui.text(getString(R.string.aod_timeout_sub), 13, Fonts.TEXT, Ui.TEXT_DIM);
-            ts.setPadding(ui.px(18), 0, ui.px(18), ui.px(10));
+            TextView ts = ui.text(getString(R.string.aod_timeout_sub), 14, Fonts.TEXT, Ui.TEXT_DIM);
+            ts.setPadding(ui.px(4), 0, ui.px(4), ui.px(10));
             card.addView(ts);
             card.addView(intChips(Prefs.AOD_TIMEOUT, 30, new int[]{5, 15, 30, 60, 120, 0},
                     new String[]{"5 " + getString(R.string.unit_min), "15 " + getString(R.string.unit_min), "30 " + getString(R.string.unit_min),
@@ -542,25 +554,25 @@ public class SettingsActivity extends Activity {
     private void look() {
         list.addView(ui.header(getString(R.string.sec_look)));
         LinearLayout card = ui.card();
-        TextView t = ui.text(getString(R.string.background), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        t.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView t = ui.text(getString(R.string.background), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        t.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(t);
         card.addView(choiceChips(Prefs.BACKGROUND, "black", new String[]{"black", "aurora", "photo"},
                 new String[]{getString(R.string.bg_black), getString(R.string.bg_aurora), getString(R.string.bg_photo)}, null));
         card.addView(ui.divider());
         card.addView(sliderRow(getString(R.string.scale), Prefs.SCALE, 70, 115, 100, v -> v + "%"));
         card.addView(ui.divider());
-        TextView o = ui.text(getString(R.string.orientation), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        o.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView o = ui.text(getString(R.string.orientation), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        o.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(o);
         card.addView(choiceChips(Prefs.ORIENTATION, "auto", new String[]{"auto", "system", "landscape", "portrait"},
                 new String[]{getString(R.string.or_auto), getString(R.string.or_system), getString(R.string.or_landscape), getString(R.string.or_portrait)}, null));
         card.addView(ui.divider());
-        TextView cy = ui.text(getString(R.string.cycle), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        cy.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(2));
+        TextView cy = ui.text(getString(R.string.cycle), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        cy.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(2));
         card.addView(cy);
-        TextView cys = ui.text(getString(R.string.cycle_sub), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        cys.setPadding(ui.px(18), 0, ui.px(18), ui.px(10));
+        TextView cys = ui.text(getString(R.string.cycle_sub), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        cys.setPadding(ui.px(4), 0, ui.px(4), ui.px(10));
         card.addView(cys);
         String m = getString(R.string.unit_min);
         card.addView(intChips(Prefs.CYCLE, 0, new int[]{0, 5, 15, 30, 60},
@@ -595,8 +607,8 @@ public class SettingsActivity extends Activity {
             }));
         }
         card.addView(ui.divider());
-        TextView t = ui.text(getString(R.string.photo_interval), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        t.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView t = ui.text(getString(R.string.photo_interval), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        t.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(t);
         String sec = getString(R.string.unit_sec), min = getString(R.string.unit_min);
         card.addView(intChips(Prefs.PHOTO_INTERVAL, 60, new int[]{15, 30, 60, 300, 900, 3600},
@@ -644,7 +656,7 @@ public class SettingsActivity extends Activity {
 
     private void clocks() {
         list.addView(ui.header(getString(R.string.sec_clocks)));
-        TextView hint = ui.text(getString(R.string.clocks_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
+        TextView hint = ui.text(getString(R.string.clocks_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
         hint.setPadding(ui.px(6), 0, ui.px(6), ui.px(12));
         list.addView(hint);
         final List<String> enabled = Prefs.list(this, Prefs.CLOCKS, clockDefault());
@@ -712,7 +724,7 @@ public class SettingsActivity extends Activity {
     /** Own faces: a live thumbnail of each, tap to change it, and a button to make a new one. */
     private void customSection() {
         list.addView(ui.header(getString(R.string.custom_faces)));
-        TextView hint = ui.text(getString(R.string.custom_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
+        TextView hint = ui.text(getString(R.string.custom_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
         hint.setPadding(ui.px(6), 0, ui.px(6), ui.px(12));
         list.addView(hint);
         List<String> ids = Custom.ids(this);
@@ -779,7 +791,7 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams pl = ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pl.setMargins(0, ui.px(8), 0, ui.px(4));
         list.addView(fp, pl);
-        TextView nm = ui.text(face.label(this), 13, Fonts.TEXT, Ui.TEXT_DIM);
+        TextView nm = ui.text(face.label(this), 14, Fonts.TEXT, Ui.TEXT_DIM);
         nm.setGravity(Gravity.CENTER);
         nm.setPadding(0, ui.px(6), 0, ui.px(4));
         list.addView(nm);
@@ -877,8 +889,8 @@ public class SettingsActivity extends Activity {
     private void pages() {
         list.addView(ui.header(getString(R.string.sec_pages)));
         LinearLayout card = ui.card();
-        TextView sub = ui.text(getString(R.string.pages_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        sub.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(10));
+        TextView sub = ui.text(getString(R.string.pages_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        sub.setPadding(ui.px(4), ui.px(14), ui.px(4), ui.px(10));
         card.addView(sub);
         String[] ids = {"clock", "widgets", "weather", "ua", "music", "photos", "timer", "delivery"};
         int[] names = {R.string.page_clock, R.string.page_widgets, R.string.page_weather, R.string.page_ua, R.string.page_music,
@@ -898,8 +910,8 @@ public class SettingsActivity extends Activity {
                 R.string.w_weather, R.string.w_notifications, R.string.w_world, R.string.w_media,
                 R.string.w_alarm, R.string.w_sun, R.string.w_day, R.string.w_photo, R.string.page_delivery,
                 R.string.u_alert, R.string.u_outage, R.string.w_rates, R.string.w_air};
-        TextView lh = ui.text(getString(R.string.layout_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        lh.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(6));
+        TextView lh = ui.text(getString(R.string.layout_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        lh.setPadding(ui.px(4), ui.px(14), ui.px(4), ui.px(6));
         card.addView(lh);
         if (!Prefs.str(this, Prefs.WIDGET_LAYOUT, "").isEmpty()) {
             TextView reset = ui.smallButton(getString(R.string.layout_reset), v -> {
@@ -909,20 +921,20 @@ public class SettingsActivity extends Activity {
                 scroll.post(() -> scroll.scrollTo(0, y));
             });
             LinearLayout.LayoutParams rp = ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rp.setMargins(ui.px(18), ui.px(2), ui.px(18), ui.px(8));
+            rp.setMargins(ui.px(4), ui.px(2), ui.px(4), ui.px(8));
             card.addView(reset, rp);
         }
         card.addView(ui.divider());
-        TextView l = ui.text(getString(R.string.left_stack), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        l.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(2));
+        TextView l = ui.text(getString(R.string.left_stack), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        l.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(2));
         card.addView(l);
-        TextView ls = ui.text(getString(R.string.stack_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        ls.setPadding(ui.px(18), 0, ui.px(18), ui.px(10));
+        TextView ls = ui.text(getString(R.string.stack_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        ls.setPadding(ui.px(4), 0, ui.px(4), ui.px(10));
         card.addView(ls);
         card.addView(multiChips(Prefs.LEFT, Prefs.DEFAULT_LEFT, ids, names, true));
         card.addView(ui.divider());
-        TextView r = ui.text(getString(R.string.right_stack), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        r.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView r = ui.text(getString(R.string.right_stack), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        r.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(r);
         card.addView(multiChips(Prefs.RIGHT, Prefs.DEFAULT_RIGHT, ids, names, true));
         card.addView(ui.divider());
@@ -949,8 +961,8 @@ public class SettingsActivity extends Activity {
         LinearLayout card = ui.card();
         String[] ids = {"lyrics", "cover", "queue", "vinyl", "spectrum", "glow"};
         int[] names = {R.string.m_lyrics, R.string.m_cover, R.string.m_queue, R.string.m_vinyl, R.string.m_spectrum, R.string.m_glow};
-        TextView t = ui.text(getString(R.string.music_styles), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        t.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView t = ui.text(getString(R.string.music_styles), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        t.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(t);
         card.addView(multiChips(Prefs.MUSIC, "lyrics,cover,queue,vinyl,spectrum,glow", ids, names, false));
         card.addView(ui.divider());
@@ -964,8 +976,8 @@ public class SettingsActivity extends Activity {
         list.addView(card);
         list.addView(ui.header(getString(R.string.page_delivery)));
         LinearLayout dc = ui.card();
-        TextView dh = ui.text(getString(R.string.delivery_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        dh.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(6));
+        TextView dh = ui.text(getString(R.string.delivery_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        dh.setPadding(ui.px(4), ui.px(14), ui.px(4), ui.px(6));
         dc.addView(dh);
         dc.addView(switchRow(getString(R.string.opt_live_card), getString(R.string.opt_live_card_sub), Prefs.LIVE_CARD, true));
         dc.addView(ui.divider());
@@ -1058,7 +1070,7 @@ public class SettingsActivity extends Activity {
         list.addView(ui.header(getString(R.string.sec_colors)));
         LinearLayout card = ui.card();
         final Ui.Flow flow = ui.flow();
-        flow.setPadding(ui.px(16), ui.px(18), ui.px(16), ui.px(18));
+        flow.setPadding(ui.px(4), ui.px(10), ui.px(4), ui.px(18));
         String cur = Prefs.str(this, Prefs.ACCENT, "system");
         for (final String id : Palette.PRESETS) {
             if ("system".equals(id) && Build.VERSION.SDK_INT < 31) continue;
@@ -1081,8 +1093,8 @@ public class SettingsActivity extends Activity {
         if ("custom".equals(cur)) {
             card.addView(sliderRow(getString(R.string.custom_hue), Prefs.HUE, 0, 359, 200, v -> v + "°"));
         }
-        TextView note = ui.text(getString(R.string.colors_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        note.setPadding(ui.px(18), 0, ui.px(18), ui.px(16));
+        TextView note = ui.text(getString(R.string.colors_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        note.setPadding(ui.px(4), 0, ui.px(4), ui.px(16));
         card.addView(note);
         list.addView(card);
     }
@@ -1120,8 +1132,8 @@ public class SettingsActivity extends Activity {
     private void nightSection() {
         list.addView(ui.header(getString(R.string.sec_night)));
         LinearLayout card = ui.card();
-        TextView sub = ui.text(getString(R.string.night_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        sub.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(10));
+        TextView sub = ui.text(getString(R.string.night_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        sub.setPadding(ui.px(4), ui.px(14), ui.px(4), ui.px(10));
         card.addView(sub);
         card.addView(choiceChips(Prefs.NIGHT, "auto", new String[]{"auto", "schedule", "always", "off"},
                 new String[]{getString(R.string.night_auto), getString(R.string.night_schedule), getString(R.string.night_always),
@@ -1148,9 +1160,9 @@ public class SettingsActivity extends Activity {
 
     private View sliderRow(String title, final String key, int min, int max, int def, final Fmt fmt) {
         LinearLayout col = ui.column();
-        col.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(12));
+        col.setPadding(ui.px(4), ui.px(14), ui.px(4), ui.px(12));
         LinearLayout top = ui.row();
-        top.addView(ui.text(title, 16, Fonts.TEXT_MEDIUM, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        top.addView(ui.text(title, 17, Fonts.TEXT_MEDIUM, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         final TextView val = ui.text(fmt.f(Prefs.integer(this, key, def)), 14, Fonts.TEXT_BOLD, ui.accent);
         top.addView(val);
         col.addView(top);
@@ -1183,8 +1195,8 @@ public class SettingsActivity extends Activity {
     private void clockOptions() {
         list.addView(ui.header(getString(R.string.sec_clock_opts)));
         LinearLayout card = ui.card();
-        TextView t = ui.text(getString(R.string.time_format), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        t.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView t = ui.text(getString(R.string.time_format), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        t.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(t);
         card.addView(choiceChips(Prefs.CLOCK_FORMAT, "auto", new String[]{"auto", "24", "12"},
                 new String[]{getString(R.string.fmt_auto), getString(R.string.fmt_24), getString(R.string.fmt_12)}, null));
@@ -1209,12 +1221,12 @@ public class SettingsActivity extends Activity {
                 ui.smallButton(getString(city.isEmpty() ? R.string.choose : R.string.change), v -> citySearch()),
                 v -> citySearch()));
         card.addView(ui.divider());
-        TextView t = ui.text(getString(R.string.units), 16, Fonts.TEXT_MEDIUM, Ui.TEXT);
-        t.setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(10));
+        TextView t = ui.text(getString(R.string.units), 17, Fonts.TEXT_MEDIUM, Ui.TEXT);
+        t.setPadding(ui.px(4), ui.px(16), ui.px(4), ui.px(10));
         card.addView(t);
         card.addView(choiceChips(Prefs.UNITS, "c", new String[]{"c", "f"}, new String[]{"°C", "°F"}, null));
         TextView credit = ui.text(getString(R.string.weather_credit), 12, Fonts.TEXT, Ui.TEXT_DIM);
-        credit.setPadding(ui.px(18), 0, ui.px(18), ui.px(14));
+        credit.setPadding(ui.px(4), 0, ui.px(4), ui.px(14));
         card.addView(credit);
         list.addView(card);
     }
@@ -1288,8 +1300,8 @@ public class SettingsActivity extends Activity {
     private void worldSection() {
         list.addView(ui.header(getString(R.string.sec_world)));
         LinearLayout card = ui.card();
-        TextView sub = ui.text(getString(R.string.world_hint), 13, Fonts.TEXT, Ui.TEXT_DIM);
-        sub.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(10));
+        TextView sub = ui.text(getString(R.string.world_hint), 14, Fonts.TEXT, Ui.TEXT_DIM);
+        sub.setPadding(ui.px(4), ui.px(14), ui.px(4), ui.px(10));
         card.addView(sub);
         final String[] zones = {"Europe/Kyiv", "Europe/Warsaw", "Europe/Berlin", "Europe/London", "Europe/Lisbon",
                 "America/New_York", "America/Chicago", "America/Los_Angeles", "America/Toronto", "Asia/Dubai",
@@ -1373,12 +1385,13 @@ public class SettingsActivity extends Activity {
             // main screen: only when there is something to install
             if (r == null) return;
             LinearLayout card = ui.card();
-            card.setPadding(ui.px(20), ui.px(18), ui.px(20), ui.px(18));
+            card.setBackground(Ui.round(Ui.SURFACE, ui.px(10)));
+            card.setPadding(ui.px(18), ui.px(18), ui.px(18), ui.px(18));
             TextView t = ui.text(getString(R.string.upd_available, r.version), 18, Fonts.TEXT_BOLD, Ui.TEXT);
             card.addView(t);
             String sub = getString(R.string.upd_now, Updater.current(this))
                     + (r.size > 0 ? String.format(Locale.ROOT, "  ·  %.1f MB", r.size / 1048576f) : "");
-            TextView st = ui.text(sub, 13, Fonts.TEXT, Ui.TEXT_DIM);
+            TextView st = ui.text(sub, 14, Fonts.TEXT, Ui.TEXT_DIM);
             st.setPadding(0, ui.px(2), 0, 0);
             card.addView(st);
             if (r.notes != null && !r.notes.isEmpty()) {
@@ -1462,7 +1475,7 @@ public class SettingsActivity extends Activity {
         try {
             v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {}
-        TextView t = ui.text(getString(R.string.app_name) + " " + v + "  ·  vkardin.github.io", 13, Fonts.TEXT, Ui.TEXT_DIM);
+        TextView t = ui.text(getString(R.string.app_name) + " " + v + "  ·  vkardin.github.io", 14, Fonts.TEXT, Ui.TEXT_DIM);
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, ui.px(30), 0, ui.px(10));
         t.setOnClickListener(x -> {
@@ -1471,7 +1484,7 @@ public class SettingsActivity extends Activity {
             } catch (RuntimeException ignored) {}
         });
         list.addView(t);
-        TextView credits = ui.text(getString(R.string.credits), 12, Fonts.TEXT, 0xFF6E6A7A);
+        TextView credits = ui.text(getString(R.string.credits), 12, Fonts.TEXT, Ui.TEXT_DIM);
         credits.setGravity(Gravity.CENTER);
         list.addView(credits);
     }

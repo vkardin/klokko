@@ -22,24 +22,32 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Hand-made widgets for the settings screen, styled to match the standby faces. */
+/** Hand-made widgets for the settings screen. It wears the colour of the clock: a deep shade of it is the ground. */
 final class Ui {
-    static final int BG = 0xFF0B0B10;
-    static final int SURFACE = 0xFF15151C;
-    static final int SURFACE_HI = 0xFF1E1E27;
-    static final int TEXT = 0xFFF2F0F5;
-    static final int TEXT_DIM = 0xFF9C99A6;
-    static final int OUTLINE = 0xFF2A2A35;
+    static int BG, SURFACE, SURFACE_HI, TEXT, TEXT_DIM, OUTLINE;
+    static { dress(0xFFB9A6FF); }
+
+    /** Everything on the screen is made of two colours: the ground and the accent. */
+    static void dress(int accent) {
+        BG = Palette.mix(0xFF000000, accent, 0.13f);
+        SURFACE = Palette.mix(0xFF000000, accent, 0.19f);
+        SURFACE_HI = Palette.mix(0xFF000000, accent, 0.27f);
+        OUTLINE = Palette.mix(0xFF000000, accent, 0.32f);
+        TEXT = Palette.mix(0xFFFFFFFF, accent, 0.10f);
+        TEXT_DIM = Palette.mix(BG, TEXT, 0.68f);
+    }
 
     final Context c;
     final float dp;
     int accent;
-    int onAccent = 0xFF14111F;
+    int onAccent;
 
     Ui(Context c, int accent) {
         this.c = c;
         this.dp = c.getResources().getDisplayMetrics().density;
         this.accent = accent;
+        this.onAccent = Palette.mix(0xFF000000, accent, 0.13f);
+        dress(accent);
     }
 
     int px(float v) { return Math.round(v * dp); }
@@ -88,27 +96,24 @@ final class Ui {
         return l;
     }
 
-    /** Section header outside of cards. */
+    /** Section heading: large, in the text colour. */
     TextView header(CharSequence s) {
-        TextView t = text(s, 13, Fonts.TEXT_BOLD, accent);
-        t.setLetterSpacing(0.1f);
-        t.setAllCaps(true);
-        t.setPadding(px(6), px(26), px(6), px(10));
+        TextView t = text(s, 23, Fonts.TITLE, TEXT);
+        t.setLetterSpacing(-0.03f);
+        t.setPadding(px(4), px(32), px(4), px(8));
         return t;
     }
 
+    /** Rows that belong together. No box: the heading and the lines are enough. */
     LinearLayout card() {
-        LinearLayout l = column();
-        l.setBackground(round(SURFACE, px(26)));
-        l.setPadding(px(4), px(4), px(4), px(4));
-        return l;
+        return column();
     }
 
     View divider() {
         View v = new View(c);
         v.setBackgroundColor(OUTLINE);
         LinearLayout.LayoutParams p = lp(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, px(0.7f)));
-        p.setMargins(px(18), 0, px(18), 0);
+        p.setMargins(px(4), 0, px(4), 0);
         v.setLayoutParams(p);
         return v;
     }
@@ -116,13 +121,13 @@ final class Ui {
     /** Title + subtitle row with an optional widget at the end. */
     LinearLayout item(CharSequence title, CharSequence sub, View end, View.OnClickListener click) {
         LinearLayout r = row();
-        r.setPadding(px(18), px(15), px(14), px(15));
+        r.setPadding(px(4), px(14), px(4), px(14));
         r.setMinimumHeight(px(64));
         LinearLayout texts = column();
-        TextView t = text(title, 16, Fonts.TEXT_MEDIUM, TEXT);
+        TextView t = text(title, 17, Fonts.TEXT_MEDIUM, TEXT);
         texts.addView(t);
         if (sub != null && sub.length() > 0) {
-            TextView s = text(sub, 13, Fonts.TEXT, TEXT_DIM);
+            TextView s = text(sub, 14, Fonts.TEXT, TEXT_DIM);
             s.setPadding(0, px(2), 0, 0);
             texts.addView(s);
         }
@@ -133,18 +138,18 @@ final class Ui {
             r.addView(end, p);
         }
         if (click != null) {
-            r.setBackground(ripple(0x00000000, px(22)));
+            r.setBackground(ripple(0x00000000, px(8)));
             r.setOnClickListener(click);
         }
         return r;
     }
 
-    /** Pill button. */
+    /** Button. */
     TextView button(CharSequence s, boolean filled, View.OnClickListener click) {
-        TextView b = text(s, 15, Fonts.TEXT_BOLD, filled ? onAccent : TEXT);
+        TextView b = text(s, 16, Fonts.TEXT_BOLD, filled ? onAccent : TEXT);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(px(20), px(13), px(20), px(13));
-        b.setBackground(ripple(filled ? accent : SURFACE_HI, px(26)));
+        b.setPadding(px(16), px(16), px(16), px(16));
+        b.setBackground(ripple(filled ? accent : SURFACE_HI, px(10)));
         b.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             click.onClick(v);
@@ -152,22 +157,22 @@ final class Ui {
         return b;
     }
 
-    /** Small tonal pill used for "Allow" actions. */
+    /** Small button used for "Allow" actions. */
     TextView smallButton(CharSequence s, View.OnClickListener click) {
-        TextView b = text(s, 13, Fonts.TEXT_BOLD, onAccent);
+        TextView b = text(s, 14, Fonts.TEXT_BOLD, onAccent);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(px(14), px(8), px(14), px(8));
-        b.setBackground(ripple(accent, px(18)));
+        b.setPadding(px(14), px(10), px(14), px(10));
+        b.setBackground(ripple(accent, px(8)));
         b.setOnClickListener(click);
         return b;
     }
 
     /** Selectable chip. */
     TextView chip(CharSequence s, boolean on, View.OnClickListener click) {
-        TextView b = text(s, 14, Fonts.TEXT_MEDIUM, on ? onAccent : TEXT);
+        TextView b = text(s, 15, Fonts.TEXT_MEDIUM, on ? onAccent : TEXT);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(px(15), px(9), px(15), px(9));
-        b.setBackground(ripple(on ? accent : SURFACE_HI, px(18)));
+        b.setPadding(px(15), px(11), px(15), px(11));
+        b.setBackground(ripple(on ? accent : SURFACE_HI, px(8)));
         b.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             click.onClick(v);
@@ -209,7 +214,7 @@ final class Ui {
 
     Flow flow() {
         Flow f = new Flow(c, px(8));
-        f.setPadding(px(18), px(4), px(18), px(16));
+        f.setPadding(px(4), px(4), px(4), px(16));
         return f;
     }
 
@@ -259,13 +264,13 @@ final class Ui {
             if (pos < 1) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(h * 0.06f);
-                p.setColor(Palette.alpha(0xFF6E6A7A, 1 - pos));
+                p.setColor(Palette.alpha(TEXT_DIM, 1 - pos));
                 c.drawRoundRect(r, h / 2, h / 2, p);
                 p.setStyle(Paint.Style.FILL);
             }
             float rad = h * (0.24f + 0.12f * pos);
             float cx = h / 2 + (w - h) * pos;
-            p.setColor(Palette.mix(0xFF8E8A99, 0xFF14111F, pos));
+            p.setColor(Palette.mix(TEXT_DIM, BG, pos));
             c.drawCircle(cx, h / 2, rad, p);
         }
     }
@@ -314,12 +319,12 @@ final class Ui {
             float f = (value - min) / (float) Math.max(1, max - min);
             r.set(0, (h - th) / 2, w, (h + th) / 2);
             p.setColor(SURFACE_HI);
-            c.drawRoundRect(r, th / 2, th / 2, p);
+            c.drawRoundRect(r, th / 4, th / 4, p);
             float x = h / 2 + (w - h) * f;
             float hw = h * 0.1f;
             r.set(0, (h - th) / 2, Math.max(th, x - hw), (h + th) / 2);
             p.setColor(accent);
-            c.drawRoundRect(r, th / 2, th / 2, p);
+            c.drawRoundRect(r, th / 4, th / 4, p);
             p.setColor(TEXT);
             r.set(x - hw / 2, h * 0.1f, x + hw / 2, h * 0.9f);
             c.drawRoundRect(r, hw / 2, hw / 2, p);

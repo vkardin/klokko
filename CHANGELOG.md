@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0
+
+- **Settings wear the colour of your clock.** The ground is a deep shade of the colour you picked, the
+  clock itself runs from edge to edge at the top, headings are larger and rows no longer sit in boxes.
+- Fixed: on Xiaomi, Redmi and POCO phones the update ended with "INSTALL_FAILED_ABORTED". They do not
+  let an app update itself silently, so there the installer's own window opens.
+
 ## 3.0.1
 
 - **Calls no longer hang on screen.** Messengers often leave their call notification behind after
