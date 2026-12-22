@@ -6,7 +6,8 @@
 <a href="https://vkardin.github.io/klokko/"><img src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/button-klokko-site-en.svg" height="46" alt="Website"></a>
 </p>
 
-<p align="center">Android 8 and newer · free · MIT</p>
+<p align="center">Android 8 and newer · free · MIT<br>
+<b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a></p>
 <!-- header:end -->
 
 **Klokko** is a calm standby screen for Android while the phone is charging: clock faces, widgets, music with synced lyrics, weather, air raid alerts and the power outage schedule for Ukraine. Pure black, smooth and light on battery.
