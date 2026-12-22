@@ -159,7 +159,7 @@ public class SettingsActivity extends Activity {
         actions.addView(ui.button(getString(R.string.set_screensaver), false, v -> openDreamSettings()),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         // one height for both, even when the second label takes two lines
-        list.addView(actions, ui.lpMargins(ViewGroup.LayoutParams.MATCH_PARENT, ui.px(62), 0, 8, 0, 0));
+        list.addView(actions, ui.lpMargins(ViewGroup.LayoutParams.MATCH_PARENT, ui.px(80), 0, 8, 0, 0));
 
         if (category == null) {
             updBox = new LinearLayout(this);
