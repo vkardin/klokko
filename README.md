@@ -1,20 +1,24 @@
-<div align="center">
+<!-- header:start -->
+<p align="center"><img src=".github/assets/banner-en.png" alt="Klokko: A calm clock while your phone charges" width="100%"></p>
 
-<img src=".github/assets/banner-en.png" alt="Klokko: A calm clock while your phone charges" width="100%">
+<p align="center">
+<a href="https://github.com/vkardin/klokko/releases/latest"><img src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/button-klokko-download-en.svg" height="46" alt="Download"></a>
+<a href="https://vkardin.github.io/klokko/"><img src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/button-klokko-site-en.svg" height="46" alt="Website"></a>
+</p>
 
-**A calm standby screen for Android while the phone is charging.**
+<p align="center">Android 8 and newer · free · MIT</p>
+<!-- header:end -->
 
-Clock faces, widgets, now playing with synced lyrics, weather, air raid alerts and the power outage schedule for Ukraine.<br>
-Pure black, smooth and light on battery.
+**Klokko** is a calm standby screen for Android while the phone is charging: clock faces, widgets, music with synced lyrics, weather, air raid alerts and the power outage schedule for Ukraine. Pure black, smooth and light on battery.
 
-**[Website](https://vkardin.github.io/klokko/) ([RU](https://vkardin.github.io/klokko/ru/), [UA](https://vkardin.github.io/klokko/uk/)) · [Releases](https://github.com/vkardin/klokko/releases) · [Report a bug](https://github.com/vkardin/klokko/issues)**
+## Install
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-FF9E7A.svg)](LICENSE)
-![Android](https://img.shields.io/badge/Android-8.0%2B-7A5CFF.svg)
-[![Release](https://img.shields.io/github/v/release/vkardin/klokko?include_prereleases&color=FF9E7A)](https://github.com/vkardin/klokko/releases)
-![Java](https://img.shields.io/badge/made%20with-Java-B07219.svg)
+Download `Klokko-<version>.apk` from the [latest release](https://github.com/vkardin/klokko/releases/latest)
+and open it on your phone. Android asks to allow installs from your browser or file manager the first time.
+A Google Play listing is planned.
 
-</div>
+If a switch in **Access** is greyed out, open **App info → ⋮ → Allow restricted settings** and try again.
+Android applies this to every app installed from a file.
 
 ## Why Klokko
 
@@ -49,15 +53,6 @@ with its progress sits at the bottom of every other page.
 - Burn-in protection, pocket detection, a Quick Settings tile and a screen saver mode.
 - Colors that follow the wallpaper, or your own.
 - English, Ukrainian and Russian.
-
-## Install
-
-Download `Klokko-<version>.apk` from the [latest release](https://github.com/vkardin/klokko/releases/latest)
-and open it on your phone. Android asks to allow installs from your browser or file manager the first time.
-A Google Play listing is planned.
-
-If a switch in **Access** is greyed out, open **App info → ⋮ → Allow restricted settings** and try again.
-Android applies this to every app installed from a file.
 
 ## Permissions
 
@@ -111,6 +106,11 @@ The APK is written to `build/Klokko-<version>.apk`.
 
 Bug reports and ideas are welcome in [Issues](https://github.com/vkardin/klokko/issues).
 
+## Feedback and support
+
+- Bugs and ideas: [GitHub Issues](https://github.com/vkardin/klokko/issues)
+- The program is free. If it helps you, you can support it on [Ko-fi](https://ko-fi.com/vkardin) or [Donatello](https://donatello.to/vkardin). A star here helps too.
+
 ## License
 
 [MIT](LICENSE) © vkardin
@@ -119,20 +119,9 @@ Klokko bundles the Outfit, Onest, Unbounded, Bebas Neue, DM Serif Display and Je
 typefaces, licensed under the SIL Open Font License.
 
 <!-- project-family:start -->
+## More programs
 
-[**vkardin / tools — all projects ↗**](https://vkardin.github.io/)
-## More tools by vkardin
+<p><a href="https://vkardin.github.io/video-glow/"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-video-glow-en.svg" alt="Video Glow: Soft light around the video, in the colours of the picture"></a><a href="https://vkardin.github.io/leveler/"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-leveler-en.svg" alt="Leveler: You hear the dialogue, explosions don’t blast"></a><a href="https://vkardin.github.io/snapt/"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-snapt-en.svg" alt="Snapt: A screenshot in one key, arrows right on top"></a><a href="https://vkardin.github.io/video-drift/"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-video-drift-en.svg" alt="Video Drift: Video in a small window above everything else"></a><a href="https://vkardin.github.io/koly/"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-koly-en.svg" alt="Коли Є: When the power goes off, and when it is back"></a><a href="https://github.com/vkardin/porih"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-porih-en.svg" alt="Поріг: A courier’s route right to the door, with the intercom code"></a><a href="https://vkardin.github.io/blackoutmode/"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-blackoutmode-en.svg" alt="BlackoutMode: Your laptop lasts until the power is back"></a><a href="https://vkardin.github.io/tukk/"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-tukk-en.svg" alt="Tukk: Shake the phone, the flashlight is on"></a><a href="https://vkardin.github.io/uni-homebot/"><img align="top" width="33.33%" src="https://raw.githubusercontent.com/vkardin/vkardin/main/assets/readme/tile-uni-homebot-en.svg" alt="UNI: Your home server answers in Telegram"></a></p>
 
-| Project | Description |
-| --- | --- |
-| **[Video Glow](https://vkardin.github.io/video-glow/)** | Ambient light around web videos. Soft glow, LED strips and room colour. [GitHub](https://github.com/vkardin/video-glow) |
-| **[Leveler](https://vkardin.github.io/leveler/)** | Even loudness, clearer dialogue, an equalizer and playback speed controls. [GitHub](https://github.com/vkardin/leveler) |
-| **[Snapt](https://vkardin.github.io/snapt/)** | Fast, lightweight screenshot tool for Windows, macOS and Linux. [GitHub](https://github.com/vkardin/snapt) |
-| **[Video Drift](https://vkardin.github.io/video-drift/)** | Floating video with subtitles, saved playback positions and timestamped notes. [GitHub](https://github.com/vkardin/video-drift) |
-| **[Коли Є](https://vkardin.github.io/koly/)** | Power outage schedules for every region of Ukraine: status now, a countdown, today and tomorrow. [GitHub](https://github.com/vkardin/koly) |
-| **[BlackoutMode](https://vkardin.github.io/blackoutmode/)** | Keeps a laptop alive through power outages: cuts the draw, counts the time left on battery and power bank. Windows. [GitHub](https://github.com/vkardin/blackoutmode) |
-| **[Tukk](https://vkardin.github.io/tukk/)** | Phone gestures for everyday actions: shake for the flashlight, flip for silence. Android. [GitHub](https://github.com/vkardin/tukk) |
-| **[UNI](https://vkardin.github.io/uni-homebot/)** | Your home server in Telegram: apps, monitoring, notifications and a Mini App. [GitHub](https://github.com/vkardin/uni-homebot) |
-
-[github.com/vkardin](https://github.com/vkardin) · Independent tools · open source
+<p align="center"><a href="https://vkardin.github.io/">All programs</a> · <a href="https://github.com/vkardin">github.com/vkardin</a></p>
 <!-- project-family:end -->
