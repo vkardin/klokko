@@ -47,6 +47,8 @@ public class SettingsActivity extends Activity {
         scroll.setClipToPadding(false);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setClipToPadding(false);
+        list.setClipChildren(false);
         scroll.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
         scroll.setOnApplyWindowInsetsListener((v, in) -> {
@@ -151,11 +153,11 @@ public class SettingsActivity extends Activity {
         LinearLayout actions = ui.row();
         actions.addView(ui.button(getString(R.string.start_now), true,
                 v -> startActivity(new Intent(this, StandbyActivity.class))),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         View gap = new View(this);
         actions.addView(gap, ui.lp(ui.px(10), 1));
         actions.addView(ui.button(getString(R.string.set_screensaver), false, v -> openDreamSettings()),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         actions.setPadding(0, ui.px(8), 0, 0);
         list.addView(actions);
 
@@ -252,7 +254,6 @@ public class SettingsActivity extends Activity {
         boolean notif = NoctaListener.isEnabled(this);
         boolean cal = checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED;
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-        list.addView(ui.header(getString(R.string.sec_access)));
         LinearLayout card = ui.card();
         card.addView(permRow(getString(R.string.perm_notif), getString(R.string.perm_notif_sub), notif, v -> openListenerSettings()));
         card.addView(ui.divider());

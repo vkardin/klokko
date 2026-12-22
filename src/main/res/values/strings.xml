@@ -85,7 +85,7 @@
     <string name="opt_double_tap_sub">Long press opens settings</string>
     <string name="tile_title">Quick settings tile</string>
     <string name="tile_sub">Add the Klokko tile to start it from anywhere</string>
-    <string name="credits">Fonts: Outfit, Onest, Unbounded, Bebas Neue, DM Serif Display, JetBrains Mono (SIL OFL)</string>
+    <string name="credits">Fonts: Geologica, Outfit, Onest, Unbounded, Bebas Neue, DM Serif Display, JetBrains Mono (SIL OFL)</string>
     <string name="f_classic">Classic</string>
     <string name="f_minimal">Minimal</string>
     <string name="f_bauhaus">Bauhaus</string>

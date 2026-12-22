@@ -84,7 +84,7 @@
     <string name="opt_double_tap_sub">Долгое нажатие открывает настройки</string>
     <string name="tile_title">Плитка в быстрых настройках</string>
     <string name="tile_sub">Добавьте плитку Klokko, чтобы запускать откуда угодно</string>
-    <string name="credits">Шрифты: Outfit, Onest, Unbounded, Bebas Neue, DM Serif Display, JetBrains Mono (SIL OFL)</string>
+    <string name="credits">Шрифты: Geologica, Outfit, Onest, Unbounded, Bebas Neue, DM Serif Display, JetBrains Mono (SIL OFL)</string>
     <string name="f_classic">Классика</string>
     <string name="f_minimal">Минимал</string>
     <string name="f_bauhaus">Баухаус</string>
