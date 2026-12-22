@@ -328,12 +328,20 @@ final class Updater {
         return s == null ? new Signature[0] : s;
     }
 
+    /** MIUI and HyperOS abort a session that asks to install without the user; there the installer's window is always shown. */
+    private static boolean silentRefused() {
+        for (String s : new String[]{Build.MANUFACTURER, Build.BRAND}) {
+            if (s.equalsIgnoreCase("xiaomi") || s.equalsIgnoreCase("redmi") || s.equalsIgnoreCase("poco")) return true;
+        }
+        return false;
+    }
+
     private static void session(Context c, File f) throws Exception {
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(c.getPackageName());
         params.setSize(f.length());
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(silentRefused() ? PackageInstaller.SessionParams.USER_ACTION_REQUIRED : PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         int id = pi.createSession(params);
         try (PackageInstaller.Session s = pi.openSession(id)) {
             try (InputStream in = new FileInputStream(f); OutputStream out = s.openWrite("base.apk", 0, f.length())) {
