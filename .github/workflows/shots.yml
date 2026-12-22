@@ -3,8 +3,6 @@ name: shots
 # Pictures of the settings and the clock on an emulator, signed with a throwaway key.
 on:
   workflow_dispatch:
-  push:
-    branches: [colour]
 
 permissions:
   contents: write
