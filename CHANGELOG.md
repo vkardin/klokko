@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.1
+
+- Fixed: on newer Android with a camera cutout the clock at the top of the settings was small, and the date ran into the battery.
+
 ## 3.2.0
 
 - Fixed: on some phones with Android 11 and older the outage hours and the Kyiv clock were two or three hours off.
