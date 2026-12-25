@@ -158,7 +158,7 @@
     <string name="unit_lux">лк</string>
     <string name="add">Добавить</string>
     <string name="sec_autostart">Автозапуск</string>
-    <string name="autostart_hint">Klokko сама открывается поверх экрана блокировки</string>
+    <string name="autostart_hint">Klokko сам открывается поверх экрана блокировки</string>
     <string name="mode_charging">На зарядке</string>
     <string name="mode_always">Всегда (как AOD)</string>
     <string name="mode_off">Выкл</string>
@@ -183,7 +183,7 @@
     <string name="ch_watcher">Ожидание зарядки</string>
     <string name="ch_launch">Запуск экрана</string>
     <string name="watcher_title">Klokko готова</string>
-    <string name="watcher_text">Откроется сама, когда погаснет экран. Это уведомление можно скрыть в настройках системы.</string>
+    <string name="watcher_text">Откроется сам, когда погаснет экран. Это уведомление можно скрыть в настройках системы.</string>
     <string name="launch_text">Нажмите, чтобы открыть</string>
     <string name="sec_look">Вид</string>
     <string name="background">Фон</string>
@@ -257,7 +257,7 @@
     <string name="c_access">Доступы</string>
     <string name="c_access_sub">Уведомления, календарь, звук, батарея</string>
     <string name="c_start">Автозапуск и AOD</string>
-    <string name="c_start_sub">Когда Klokko открывается сама</string>
+    <string name="c_start_sub">Когда Klokko открывается сам</string>
     <string name="c_clocks">Циферблаты</string>
     <string name="c_clocks_sub">32 циферблата, секунды, плавность</string>
     <string name="c_look">Страницы и вид</string>
@@ -379,11 +379,11 @@
     <string name="t_start">Старт</string>
     <string name="t_stop">Стоп</string>
     <string name="perm_overlay">Поверх других приложений</string>
-    <string name="perm_overlay_sub">Klokko открывается сама мгновенно и надёжно</string>
+    <string name="perm_overlay_sub">Klokko открывается сам мгновенно и надёжно</string>
     <string name="perm_battery">Без ограничений батареи</string>
     <string name="perm_battery_sub">Чтобы система не останавливала автозапуск</string>
     <string name="opt_vibrate">Вибрация при уведомлениях</string>
-    <string name="opt_vibrate_sub">«Не беспокоить» глушит телефон, поэтому Klokko вибрирует сама. Кроме беззвучного режима</string>
+    <string name="opt_vibrate_sub">«Не беспокоить» глушит телефон, поэтому Klokko вибрирует сам. Кроме беззвучного режима</string>
     <string name="opt_music_glow">Подсветка в такт</string>
     <string name="opt_music_glow_sub">Цвета обложки светятся за музыкой и пульсируют с ней</string>
     <string name="f_eclipse">Затмение</string>

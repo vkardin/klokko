@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.1
+
+- Corrected wording in the Russian texts.
+
 ## 3.1.0
 
 - **Settings wear the colour of your clock.** The ground is a deep shade of the colour you picked, the
