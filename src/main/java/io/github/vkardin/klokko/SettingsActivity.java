@@ -1449,8 +1449,7 @@ public class SettingsActivity extends Activity {
     private void onUpdateClick() {
         Updater.Release r = Updater.pending(this);
         if (r == null) return;
-        // without a question Android needs no permission either; with one, it has to be on first
-        if (Updater.asksFirst(this) && !getPackageManager().canRequestPackageInstalls()) {
+        if (!getPackageManager().canRequestPackageInstalls()) {
             installAfterPermission = true;
             Toast.makeText(this, R.string.upd_allow_sources, Toast.LENGTH_LONG).show();
             try {

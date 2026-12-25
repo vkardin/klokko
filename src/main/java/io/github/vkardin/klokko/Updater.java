@@ -58,8 +58,6 @@ final class Updater {
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final ExecutorService io = Executors.newSingleThreadExecutor();
 
-    static boolean asksFirst(Context c) { return !silent(c); }
-
     /** Release found by the last check; stored so the card shows up without a new request. */
     static final class Release {
         String version, url, sha256, notes;
@@ -172,9 +170,9 @@ final class Updater {
         return Build.VERSION.SDK_INT >= 31 && !miui() && !Prefs.bool(c, Prefs.UPD_REFUSED, false);
     }
 
-    /** An app may update itself without a question wherever it came from; a refusal is remembered for the version. */
+    /** An app may update itself without a question wherever it came from, once it is allowed to install apps. A refusal is remembered for the version. */
     private static boolean canInstallItself(Context c, Release r) {
-        return silent(c) && Prefs.bool(c, Prefs.UPD_AUTO, true) && !r.version.equals(Prefs.str(c, Prefs.UPD_AUTO_FAILED, null));
+        return silent(c) && Prefs.bool(c, Prefs.UPD_AUTO, true) && c.getPackageManager().canRequestPackageInstalls() && !r.version.equals(Prefs.str(c, Prefs.UPD_AUTO_FAILED, null));
     }
 
     private static boolean installsItself(Context c, Release r) {
