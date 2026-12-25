@@ -124,7 +124,8 @@ public class StandbyRoot extends View {
 
     /** Keeps text clear of the camera cutout while the background still fills the whole screen. */
     @Override public android.view.WindowInsets onApplyWindowInsets(android.view.WindowInsets in) {
-        android.view.DisplayCutout dc = android.os.Build.VERSION.SDK_INT >= 28 ? in.getDisplayCutout() : null;
+        // the preview in the settings sits below the cutout already
+        android.view.DisplayCutout dc = !preview && android.os.Build.VERSION.SDK_INT >= 28 ? in.getDisplayCutout() : null;
         if (dc != null) {
             safeL = dc.getSafeInsetLeft();
             safeT = dc.getSafeInsetTop();
