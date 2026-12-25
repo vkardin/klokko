@@ -17,6 +17,7 @@
 Download `Klokko-<version>.apk` from the [latest release](https://github.com/vkardin/klokko/releases/latest)
 and open it on your phone. Android asks to allow installs from your browser or file manager the first time.
 A Google Play listing is planned.
+After that the app updates itself while it is closed; Android asks once to allow it.
 
 If a switch in **Access** is greyed out, open **App info → ⋮ → Allow restricted settings** and try again.
 Android applies this to every app installed from a file.

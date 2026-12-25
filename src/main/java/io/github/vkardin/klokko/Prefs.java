@@ -98,6 +98,13 @@ final class Prefs {
     static final String UPD_SHA = "upd_sha";
     static final String UPD_SIZE = "upd_size";
     static final String UPD_NOTES = "upd_notes";
+    static final String UPD_SEEN = "upd_seen";
+    static final String UPD_SEEN_AT = "upd_seen_at";
+    static final String UPD_TOLD = "upd_told";
+    static final String UPD_SESSION = "upd_session";
+    static final String UPD_BY_HAND = "upd_by_hand";
+    static final String UPD_AUTO_FAILED = "upd_auto_failed";
+    static final String UPD_REFUSED = "upd_refused";
     static final String AUTO_DELIVERY = "auto_delivery";
     static final String DELIVERY_CURRENT = "delivery_current";             // dream keeps normal brightness during the day
 

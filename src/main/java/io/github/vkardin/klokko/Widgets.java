@@ -445,6 +445,8 @@ final class Widgets {
     static final class World extends Face {
         World() { super("world", R.string.w_world); }
 
+        private static TimeZone zone(String id) { return "Europe/Kyiv".equals(id) ? UaRepo.KYIV : TimeZone.getTimeZone(id); }
+
         @Override long tick(Env e) { return TICK_MINUTE; }
 
         @Override void draw(Canvas c, RectF r, Env e) {
@@ -459,7 +461,7 @@ final class Widgets {
             int myOffset = TimeZone.getDefault().getOffset(System.currentTimeMillis());
             Calendar here = Calendar.getInstance();
             for (int i = 0; i < n; i++) {
-                TimeZone tz = TimeZone.getTimeZone(zones.get(i));
+                TimeZone tz = zone(zones.get(i));
                 Calendar cal = Calendar.getInstance(tz);
                 float top = y + rowH * i;
                 float cy = top + rowH / 2;

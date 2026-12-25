@@ -430,8 +430,10 @@
     <string name="upd_installing">Установка…</string>
     <string name="upd_version">Версия %1$s</string>
     <string name="upd_allow_sources">Разрешите Klokko устанавливать обновления и вернитесь</string>
-    <string name="opt_upd_auto">Проверять обновления</string>
-    <string name="opt_upd_auto_sub">Не чаще двух раз в день, с GitHub. Без вас ничего не ставится</string>
+    <string name="opt_upd_auto">Обновлять автоматически</string>
+    <string name="opt_upd_auto_sub">Когда приложение закрыто. Если телефон просит подтвердить установку, придёт уведомление</string>
+    <string name="upd_done">Готово, у вас Klokko %1$s</string>
+    <string name="upd_done_tap">Нажмите, чтобы вернуться</string>
     <string name="opt_strip">Значки уведомлений</string>
     <string name="opt_strip_sub">Маленькие значки приложений внизу, пока есть уведомления. Нажмите, чтобы прочитать</string>
     <string name="call_incoming">Входящий звонок</string>

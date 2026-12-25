@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.0
+
+- Fixed: on some phones with Android 11 and older the outage hours and the Kyiv clock were two or three hours off.
+- **Klokko updates itself.** A new version installs itself while neither the settings nor the clock is on the screen, on any network. Android asks once to allow it.
+- Where the phone wants a confirmation (Xiaomi, Redmi and POCO with MIUI or HyperOS, Android 11 and older), a notification tells about the new version and leads to it.
+- Settings, Behaviour: the update switch now turns the automatic updates on and off.
+
 ## 3.1.1
 
 - Corrected wording in the Russian texts.

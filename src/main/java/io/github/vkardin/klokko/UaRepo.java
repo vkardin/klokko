@@ -17,6 +17,9 @@ import java.util.TimeZone;
  * NBU exchange rates and air quality (Open-Meteo). Everything refreshes only while a screen is on.
  */
 final class UaRepo {
+    /** The old name of the zone: phones with Android 11 and older may not know "Europe/Kyiv" and would take it for GMT. */
+    static final TimeZone KYIV = TimeZone.getTimeZone("Europe/Kiev");
+
     static final String[] OBLASTS = {
             "Вінницька область", "Волинська область", "Дніпропетровська область", "Донецька область",
             "Житомирська область", "Закарпатська область", "Запорізька область", "Івано-Франківська область",
@@ -223,7 +226,7 @@ final class UaRepo {
         if (st.on) {
             try {
                 SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
-                f.setTimeZone(TimeZone.getTimeZone("Europe/Kyiv"));
+                f.setTimeZone(KYIV);
                 st.since = f.parse(mine.optString("changed")).getTime();
             } catch (Exception ignored) {}
         }
@@ -428,9 +431,9 @@ final class UaRepo {
                 } catch (Exception ignored) {}
                 JSONObject f = new JSONObject(WeatherRepo.get(KOLY + "regions/" + region + ".json"));
                 final boolean em = f.optJSONObject("emergency") != null && f.getJSONObject("emergency").optBoolean("active");
-                Calendar kyiv = Calendar.getInstance(TimeZone.getTimeZone("Europe/Kyiv"));
+                Calendar kyiv = Calendar.getInstance(KYIV);
                 SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-                df.setTimeZone(TimeZone.getTimeZone("Europe/Kyiv"));
+                df.setTimeZone(KYIV);
                 String d0 = df.format(kyiv.getTime());
                 kyiv.add(Calendar.DAY_OF_YEAR, 1);
                 String d1 = df.format(kyiv.getTime());
@@ -478,7 +481,7 @@ final class UaRepo {
 
     /** Current Kyiv minute of the day. */
     static int nowMin() {
-        Calendar k = Calendar.getInstance(TimeZone.getTimeZone("Europe/Kyiv"));
+        Calendar k = Calendar.getInstance(KYIV);
         return k.get(Calendar.HOUR_OF_DAY) * 60 + k.get(Calendar.MINUTE);
     }
 
