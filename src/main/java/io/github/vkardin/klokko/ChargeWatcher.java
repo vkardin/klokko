@@ -266,6 +266,8 @@ public class ChargeWatcher extends Service {
     public static class Boot extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
             sync(c);
+            UpdateJob.schedule(c);
+            if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) Updater.updated(c);
         }
     }
 }

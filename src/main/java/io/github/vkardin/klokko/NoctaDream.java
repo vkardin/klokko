@@ -6,6 +6,8 @@ import android.service.dreams.DreamService;
 
 /** System screen saver: starts by itself while the phone is charging (Settings → Screen saver). */
 public class NoctaDream extends DreamService implements StandbyRoot.Host {
+    /** The clock is on the screen now. */
+    static volatile boolean active;
     private StandbyRoot root;
 
     @Override public void onAttachedToWindow() {
@@ -41,12 +43,14 @@ public class NoctaDream extends DreamService implements StandbyRoot.Host {
 
     @Override public void onDreamingStarted() {
         super.onDreamingStarted();
+        active = true;
         if (root == null) return;
         if (Prefs.bool(this, Prefs.QUIET, true)) NoctaListener.quiet(true);
         if (root != null) root.resume();
     }
 
     @Override public void onDreamingStopped() {
+        active = false;
         NoctaListener.quiet(false);
         if (root != null) root.pause();
         super.onDreamingStopped();

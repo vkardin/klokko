@@ -13,7 +13,7 @@ rm -rf $OUT && mkdir -p $OUT/gen $OUT/classes $OUT/dex
 
 "$TOOLS/aapt2" compile --dir src/main/res -o $OUT/res.zip
 "$TOOLS/aapt2" link -I "$TOOLS/android.jar" --manifest src/main/AndroidManifest.xml \
-  -A src/main/assets --java $OUT/gen --min-sdk-version 26 --target-sdk-version 34 \
+  -A src/main/assets --java $OUT/gen --min-sdk-version 26 --target-sdk-version 35 \
   --version-code "$CODE" --version-name "$VERSION" -o $OUT/base.apk $OUT/res.zip
 
 find src/main/java $OUT/gen -name '*.java' > $OUT/sources.txt

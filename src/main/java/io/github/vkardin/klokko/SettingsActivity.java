@@ -86,6 +86,7 @@ public class SettingsActivity extends Activity {
             }
         }
         ChargeWatcher.sync(this);
+        UpdateJob.schedule(this);
         resumed = true;
         Prefs.get(this).registerOnSharedPreferenceChangeListener(prefWatch);
         Updater.listen(updListener);
@@ -1448,7 +1449,8 @@ public class SettingsActivity extends Activity {
     private void onUpdateClick() {
         Updater.Release r = Updater.pending(this);
         if (r == null) return;
-        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+        // without a question Android needs no permission either; with one, it has to be on first
+        if (Updater.asksFirst(this) && !getPackageManager().canRequestPackageInstalls()) {
             installAfterPermission = true;
             Toast.makeText(this, R.string.upd_allow_sources, Toast.LENGTH_LONG).show();
             try {

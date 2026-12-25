@@ -53,9 +53,27 @@ jobs:
           awk -v v="## $VERSION" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
+      - name: Update feed for the app
+        run: |
+          VERSION="$VERSION" python3 - <<'P'
+          import hashlib, json, os, re
+          apk, v = os.environ["APK"], os.environ["VERSION"]
+          m = open("src/main/AndroidManifest.xml").read()
+          json.dump({
+              "version": v, "versionCode": int(re.search(r'versionCode="(\d+)"', m)[1]),
+              "apk": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/{os.path.basename(apk)}",
+              "sha256": hashlib.sha256(open(apk, "rb").read()).hexdigest(), "size": os.path.getsize(apk),
+              "minSdk": int(re.search(r'minSdkVersion="(\d+)"', m)[1]),
+              "notes": open(os.environ["RUNNER_TEMP"] + "/notes.md").read().strip(),
+          }, open("latest.json", "w"), ensure_ascii=False)
+          P
+          cat latest.json
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
           name: Klokko ${{ env.VERSION }}
           body_path: ${{ runner.temp }}/notes.md
-          files: ${{ env.APK }}
+          files: |
+            ${{ env.APK }}
+            latest.json

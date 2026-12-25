@@ -15,7 +15,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -33,15 +32,22 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Updates from GitHub Releases: looks up the latest release, downloads its APK, checks the
- * SHA-256 GitHub publishes for it and the signing key, then hands it to the system installer.
+ * Updates from GitHub Releases: reads latest.json of the newest release, downloads its APK, checks the
+ * SHA-256 and the signing key, then hands it to the system installer.
+ *
+ * An install closes the app, so the automatic one ({@link UpdateJob}, Android 12+) happens only while
+ * neither the settings nor the clock is on the screen. Where the phone wants a confirmation, a
+ * notification leads to it.
  */
 final class Updater {
-    static final String API = "https://api.github.com/repos/vkardin/klokko/releases/latest";
+    static final String FEED = "https://github.com/vkardin/klokko/releases/latest/download/latest.json";
+    static final String RELEASES = "https://github.com/vkardin/klokko/releases/download/";
     static final String PAGE = "https://github.com/vkardin/klokko/releases/latest";
     static final String CH_UPDATE = "update";
     static final int ID_UPDATE = 41;
-    static final long CHECK_EVERY = 12 * 3600_000L;
+    static final long CHECK_EVERY = 6 * 3600_000L;
+    /** How long a new version is trusted to install itself before the app offers it. */
+    static final long PATIENCE = 48 * 3600_000L;
 
     static final int IDLE = 0, CHECKING = 1, LATEST = 2, AVAILABLE = 3, DOWNLOADING = 4, INSTALLING = 5, FAILED = 6;
 
@@ -51,6 +57,8 @@ final class Updater {
     private static final List<Runnable> listeners = new ArrayList<>();
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final ExecutorService io = Executors.newSingleThreadExecutor();
+
+    static boolean asksFirst(Context c) { return !silent(c); }
 
     /** Release found by the last check; stored so the card shows up without a new request. */
     static final class Release {
@@ -115,7 +123,7 @@ final class Updater {
         return out;
     }
 
-    /** Background check, at most every 12 hours unless forced. Notifies once per new version when asked. */
+    /** A check while the app is open, at most every 6 hours unless forced. Notifies once per new version when asked. */
     static void check(Context ctx, boolean force, boolean notify) {
         final Context c = ctx.getApplicationContext();
         if (state == CHECKING || state == DOWNLOADING || state == INSTALLING) return;
@@ -129,36 +137,101 @@ final class Updater {
         set(CHECKING);
         io.execute(() -> {
             try {
-                JSONObject j = new JSONObject(WeatherRepo.get(API));
-                if (j.optBoolean("draft") || j.optBoolean("prerelease")) throw new java.io.IOException("not a release");
-                String version = j.optString("tag_name", "");
-                JSONArray assets = j.optJSONArray("assets");
-                JSONObject apk = null;
-                for (int i = 0; assets != null && i < assets.length(); i++) {
-                    JSONObject a = assets.getJSONObject(i);
-                    if (a.optString("name").toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) { apk = a; break; }
-                }
-                if (version.isEmpty() || apk == null) throw new java.io.IOException("no apk");
-                String sha = apk.optString("digest", "");
-                sha = sha.startsWith("sha256:") ? sha.substring(7) : null;
-                String v = version.startsWith("v") ? version.substring(1) : version;
-                String old = Prefs.str(c, Prefs.UPD_VERSION, null);
-                Prefs.get(c).edit()
-                        .putLong(Prefs.UPD_CHECKED_AT, System.currentTimeMillis())
-                        .putString(Prefs.UPD_VERSION, v)
-                        .putString(Prefs.UPD_URL, apk.optString("browser_download_url"))
-                        .putString(Prefs.UPD_SHA, sha)
-                        .putLong(Prefs.UPD_SIZE, apk.optLong("size"))
-                        .putString(Prefs.UPD_NOTES, cleanNotes(j.optString("body", "")))
-                        .apply();
-                boolean newer = compare(v, current(c)) > 0;
-                if (newer && notify && !v.equals(old)) notifyNew(c, v);
+                boolean newer = look(c);
+                if (newer && notify && !installsItself(c, pending(c))) tell(c, pending(c));
                 set(newer ? AVAILABLE : LATEST);
             } catch (Exception e) {
                 error = e.getMessage();
                 set(FAILED);
             }
         });
+    }
+
+    /** Reads the feed and stores what it says; true when there is a newer version for this phone. */
+    private static boolean look(Context c) throws Exception {
+        JSONObject j = new JSONObject(WeatherRepo.get(FEED));
+        String v = j.getString("version"), url = j.getString("apk"), sha = j.getString("sha256");
+        if (!url.startsWith(RELEASES) || !sha.matches("[0-9a-f]{64}")) throw new java.io.IOException("feed");
+        if (Build.VERSION.SDK_INT < j.optInt("minSdk", 26)) v = current(c);
+        android.content.SharedPreferences.Editor e = Prefs.get(c).edit()
+                .putLong(Prefs.UPD_CHECKED_AT, System.currentTimeMillis())
+                .putString(Prefs.UPD_VERSION, v)
+                .putString(Prefs.UPD_URL, url)
+                .putString(Prefs.UPD_SHA, sha)
+                .putLong(Prefs.UPD_SIZE, j.optLong("size"))
+                .putString(Prefs.UPD_NOTES, cleanNotes(j.optString("notes", "")));
+        if (!v.equals(Prefs.str(c, Prefs.UPD_SEEN, null))) e.putString(Prefs.UPD_SEEN, v).putLong(Prefs.UPD_SEEN_AT, System.currentTimeMillis());
+        e.apply();
+        return compare(v, current(c)) > 0;
+    }
+
+    // ------------------------------------------------------------------ automatic update
+
+    /** What this phone allows: without a question, or only through the installer's window. */
+    private static boolean silent(Context c) {
+        return Build.VERSION.SDK_INT >= 31 && !miui() && !Prefs.bool(c, Prefs.UPD_REFUSED, false);
+    }
+
+    /** An app may update itself without a question wherever it came from; a refusal is remembered for the version. */
+    private static boolean canInstallItself(Context c, Release r) {
+        return silent(c) && Prefs.bool(c, Prefs.UPD_AUTO, true) && !r.version.equals(Prefs.str(c, Prefs.UPD_AUTO_FAILED, null));
+    }
+
+    private static boolean installsItself(Context c, Release r) {
+        return r != null && canInstallItself(c, r)
+                && System.currentTimeMillis() - Prefs.get(c).getLong(Prefs.UPD_SEEN_AT, 0) < PATIENCE;
+    }
+
+    /** Neither the settings nor the clock is in front of anybody. */
+    private static boolean free() {
+        if (SettingsActivity.resumed || StandbyActivity.visible || NoctaDream.active) return false;
+        android.app.ActivityManager.RunningAppProcessInfo i = new android.app.ActivityManager.RunningAppProcessInfo();
+        android.app.ActivityManager.getMyMemoryState(i);
+        return i.importance > android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+    }
+
+    private static boolean fromStore(Context c) {
+        try {
+            String by = Build.VERSION.SDK_INT >= 30 ? c.getPackageManager().getInstallSourceInfo(c.getPackageName()).getInstallingPackageName()
+                    : c.getPackageManager().getInstallerPackageName(c.getPackageName());
+            return "com.android.vending".equals(by);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Four times a day from {@link UpdateJob}: installs a new version or, where the phone wants a confirmation, tells about it. */
+    static void auto(Context c, Runnable done) {
+        io.execute(() -> {
+            try {
+                if (!fromStore(c) && Prefs.bool(c, Prefs.UPD_AUTO, true) && free() && look(c)) {
+                    Release r = pending(c);
+                    if (r != null && !canInstallItself(c, r)) tell(c, r);
+                    else if (r != null) {
+                        File f = fetch(c, r, false);
+                        if (free()) session(c, f, true);
+                    }
+                }
+            } catch (Exception ignored) {
+                // no connection or no space: the next run tries again, nobody has to know
+            } finally {
+                done.run();
+            }
+        });
+    }
+
+    private static void tell(Context c, Release r) {
+        if (r.version.equals(Prefs.str(c, Prefs.UPD_TOLD, null))) return;
+        Prefs.get(c).edit().putString(Prefs.UPD_TOLD, r.version).apply();
+        notifyNew(c, r.version);
+    }
+
+    /** After an update: one started by hand threw the user out of the app, a notification is the way back. */
+    static void updated(Context c) {
+        cancelNotification(c);
+        boolean byHand = System.currentTimeMillis() - Prefs.get(c).getLong(Prefs.UPD_BY_HAND, 0) < 600_000L;
+        Prefs.get(c).edit().remove(Prefs.UPD_BY_HAND).remove(Prefs.UPD_SESSION).remove(Prefs.UPD_AUTO_FAILED).apply();
+        if (byHand) post(c, c.getString(R.string.upd_done, current(c)), c.getString(R.string.upd_done_tap));
     }
 
     /** Release notes as plain lines: markdown stars and backticks dropped, wrapped lines joined. */
@@ -244,25 +317,38 @@ final class Updater {
         error = null;
         set(DOWNLOADING);
         io.execute(() -> {
-            File dir = new File(c.getCacheDir(), "update");
-            File f = new File(dir, "Klokko-" + r.version + ".apk");
             try {
-                if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache dir");
-                File[] old = dir.listFiles();
-                if (old != null) for (File o : old) if (!o.equals(f)) o.delete();
-                if (!(f.isFile() && r.sha256 != null && r.sha256.equalsIgnoreCase(sha256(f)))) download(r, f);
-                verify(c, f, r);
+                File f = fetch(c, r, true);
                 set(INSTALLING);
-                session(c, f);
+                session(c, f, false);
             } catch (Exception e) {
-                f.delete();
                 error = e.getMessage();
                 set(FAILED);
             }
         });
     }
 
-    private static void download(Release r, File f) throws Exception {
+    private static File file(Context c, Release r) {
+        return new File(new File(c.getCacheDir(), "update"), "Klokko-" + r.version + ".apk");
+    }
+
+    /** The checked APK of a release: already in the cache or downloaded now. */
+    private static File fetch(Context c, Release r, boolean shown) throws Exception {
+        File f = file(c, r), dir = f.getParentFile();
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache dir");
+            File[] old = dir.listFiles();
+            if (old != null) for (File o : old) if (!o.equals(f)) o.delete();
+            if (!(f.isFile() && r.sha256 != null && r.sha256.equalsIgnoreCase(sha256(f)))) download(r, f, shown);
+            verify(c, f, r);
+            return f;
+        } catch (Exception e) {
+            f.delete();
+            throw e;
+        }
+    }
+
+    private static void download(Release r, File f, boolean shown) throws Exception {
         HttpURLConnection h = (HttpURLConnection) new URL(r.url).openConnection();
         h.setConnectTimeout(10000);
         h.setReadTimeout(20000);
@@ -281,7 +367,7 @@ final class Updater {
                     out.write(buf, 0, n);
                     md.update(buf, 0, n);
                     got += n;
-                    if (total > 0) {
+                    if (shown && total > 0) {
                         int pct = (int) Math.min(100, got * 100 / total);
                         if (pct != lastPct) {
                             lastPct = pct;
@@ -328,21 +414,41 @@ final class Updater {
         return s == null ? new Signature[0] : s;
     }
 
-    /** MIUI and HyperOS abort a session that asks to install without the user; there the installer's window is always shown. */
-    private static boolean silentRefused() {
+    private static Boolean miui;
+
+    /**
+     * MIUI and HyperOS abort a session that asks to install without the user; there the installer's window
+     * is always shown. Other firmware on the same phones updates like any Android.
+     */
+    private static boolean miui() {
+        if (miui != null) return miui;
+        boolean xiaomi = false;
         for (String s : new String[]{Build.MANUFACTURER, Build.BRAND}) {
-            if (s.equalsIgnoreCase("xiaomi") || s.equalsIgnoreCase("redmi") || s.equalsIgnoreCase("poco")) return true;
+            if (s.equalsIgnoreCase("xiaomi") || s.equalsIgnoreCase("redmi") || s.equalsIgnoreCase("poco")) xiaomi = true;
         }
-        return false;
+        if (xiaomi) {
+            try {
+                java.lang.reflect.Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
+                xiaomi = !((String) get.invoke(null, "ro.miui.ui.version.name")).isEmpty()
+                        || !((String) get.invoke(null, "ro.mi.os.version.name")).isEmpty();
+            } catch (Exception ignored) {
+                // the firmware does not say: count it as MIUI
+            }
+        }
+        return miui = xiaomi;
     }
 
-    private static void session(Context c, File f) throws Exception {
+    private static void session(Context c, File f, boolean background) throws Exception {
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(c.getPackageName());
         params.setSize(f.length());
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(silentRefused() ? PackageInstaller.SessionParams.USER_ACTION_REQUIRED : PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(silent(c) ? PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED : PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
         int id = pi.createSession(params);
+        // written down before the commit: the install ends this process
+        android.content.SharedPreferences.Editor e = Prefs.get(c).edit();
+        if (background) e.putInt(Prefs.UPD_SESSION, id); else e.remove(Prefs.UPD_SESSION).putLong(Prefs.UPD_BY_HAND, System.currentTimeMillis());
+        e.commit();
         try (PackageInstaller.Session s = pi.openSession(id)) {
             try (InputStream in = new FileInputStream(f); OutputStream out = s.openWrite("base.apk", 0, f.length())) {
                 byte[] buf = new byte[65536];
@@ -380,6 +486,28 @@ final class Updater {
         @SuppressWarnings("deprecation")
         @Override public void onReceive(Context c, Intent i) {
             int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            // the phone refused to install without a question: from now on it is asked in the installer's window
+            boolean refused = msg != null && msg.contains("INSTALL_FAILED_ABORTED") && msg.contains("Permission denied") && silent(c);
+            if (refused) Prefs.get(c).edit().putBoolean(Prefs.UPD_REFUSED, true).apply();
+            int id = i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -2);
+            if (status != PackageInstaller.STATUS_SUCCESS && id == Prefs.get(c).getInt(Prefs.UPD_SESSION, -1)) {
+                // the automatic update did not go through: drop it and tell about the version
+                try { c.getPackageManager().getPackageInstaller().abandonSession(id); } catch (RuntimeException ignored) {}
+                Release r = pending(c);
+                Prefs.get(c).edit().remove(Prefs.UPD_SESSION).putString(Prefs.UPD_AUTO_FAILED, r != null ? r.version : null).apply();
+                if (r != null) tell(c, r);
+                return;
+            }
+            if (refused) {
+                Release r = pending(c);
+                if (r != null && file(c, r).isFile()) {
+                    try {
+                        session(c, file(c, r), false);
+                        return;
+                    } catch (Exception ignored) {}
+                }
+            }
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm == null) {
@@ -403,7 +531,6 @@ final class Updater {
             } else {
                 // cancelled by the user or refused by the system; the file stays for a retry
                 pendingConfirm = null;
-                String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                 error = status == PackageInstaller.STATUS_FAILURE_ABORTED ? null : msg;
                 set(status == PackageInstaller.STATUS_FAILURE_ABORTED ? AVAILABLE : FAILED);
             }
