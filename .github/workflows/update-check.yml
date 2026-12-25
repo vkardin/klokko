@@ -29,6 +29,7 @@ jobs:
           ln -s "$BT/aapt2" "$T/aapt2"; ln -s "$BT/lib/d8.jar" "$T/d8.jar"; ln -s "$BT/lib/apksigner.jar" "$T/apksigner.jar"
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           sed -i 's/versionCode="[0-9]*"/versionCode="1"/; s/android:versionName="[^"]*"/android:versionName="0.0.1"/' src/main/AndroidManifest.xml
+          sed -i 's#github.com/vkardin/klokko/releases/latest/download/latest.json#raw.githubusercontent.com/vkardin/klokko/auto-update/.github/smoke/latest.json#' src/main/java/io/github/vkardin/klokko/Updater.java
           TOOLS="$T" KS="$RUNNER_TEMP/release.jks" ./build.sh
           cp build/Klokko-0.0.1.apk old.apk
       - uses: actions/upload-artifact@v4
@@ -48,7 +49,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: old }
       - run: |
-          echo "WANT=$(curl -fsSL https://github.com/vkardin/klokko/releases/latest/download/latest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')" >> "$GITHUB_ENV"
+          echo "WANT=$(curl -fsSL https://raw.githubusercontent.com/vkardin/klokko/auto-update/.github/smoke/latest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')" >> "$GITHUB_ENV"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
